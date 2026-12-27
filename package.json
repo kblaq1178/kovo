@@ -11,6 +11,8 @@
   "dependencies": {
     "@noble/curves": "^1.9.8",
     "@noble/hashes": "^1.8.2",
+    "socks": "^2.8.11",
+    "socks-proxy-agent": "^10.1.1",
     "viem": "^2.58.15"
   },
   "devDependencies": {

@@ -2,6 +2,8 @@ import path from "node:path";
 
 export interface KovoConfig {
   nymSocks5Url: string;
+  /** "nym" (default) or "harness". Only an explicit "harness" ever selects the local test proxy. */
+  transport: "nym" | "harness";
   requireLiveNym: boolean;
   bscRpcUrl: string;
   bscTestnetRpcUrl: string;
@@ -26,10 +28,17 @@ function flag(env: NodeJS.ProcessEnv, key: string): boolean {
   return str(env, key) === "1" || str(env, key)?.toLowerCase() === "true";
 }
 
+function parseTransport(v: string | undefined): "nym" | "harness" {
+  if (v === undefined || v.toLowerCase() === "nym") return "nym";
+  if (v.toLowerCase() === "harness") return "harness";
+  throw new Error(`KOVO_TRANSPORT must be "nym" or "harness", got "${v}"`);
+}
+
 /** Reads Kovo settings from the environment, applying the documented defaults. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): KovoConfig {
   return {
     nymSocks5Url: str(env, "NYM_SOCKS5_URL") ?? "socks5h://127.0.0.1:1080",
+    transport: parseTransport(str(env, "KOVO_TRANSPORT")),
     requireLiveNym: flag(env, "KOVO_REQUIRE_LIVE_NYM"),
     bscRpcUrl: str(env, "BSC_RPC_URL") ?? "https://bsc-dataseed.bnbchain.org",
     bscTestnetRpcUrl: str(env, "BSC_TESTNET_RPC_URL") ?? "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
