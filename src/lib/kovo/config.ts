@@ -1,0 +1,64 @@
+import path from "node:path";
+
+export interface KovoConfig {
+  nymSocks5Url: string;
+  requireLiveNym: boolean;
+  bscRpcUrl: string;
+  bscTestnetRpcUrl: string;
+  ipEchoUrl: string;
+  publicBaseUrl?: string;
+  alphaUrl?: string;
+  bep322Url?: string;
+  baseUrl: string;
+  port: number;
+  challengeMacKey?: string;
+  bep322Live: boolean;
+  bep322RpcUrl: string;
+  dataDir: string;
+}
+
+function str(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const v = env[key];
+  return v === undefined || v.trim() === "" ? undefined : v.trim();
+}
+
+function flag(env: NodeJS.ProcessEnv, key: string): boolean {
+  return str(env, key) === "1" || str(env, key)?.toLowerCase() === "true";
+}
+
+/** Reads Kovo settings from the environment, applying the documented defaults. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): KovoConfig {
+  return {
+    nymSocks5Url: str(env, "NYM_SOCKS5_URL") ?? "socks5h://127.0.0.1:1080",
+    requireLiveNym: flag(env, "KOVO_REQUIRE_LIVE_NYM"),
+    bscRpcUrl: str(env, "BSC_RPC_URL") ?? "https://bsc-dataseed.bnbchain.org",
+    bscTestnetRpcUrl: str(env, "BSC_TESTNET_RPC_URL") ?? "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
+    ipEchoUrl: str(env, "IP_ECHO_URL") ?? "https://api.ipify.org?format=json",
+    publicBaseUrl: str(env, "KOVO_PUBLIC_BASE_URL"),
+    alphaUrl: str(env, "KOVO_ALPHA_URL"),
+    bep322Url: str(env, "KOVO_BEP322_URL"),
+    baseUrl: str(env, "KOVO_BASE_URL") ?? "http://127.0.0.1:3000",
+    port: Number(str(env, "PORT") ?? 3000),
+    challengeMacKey: str(env, "KOVO_CHALLENGE_MAC_KEY"),
+    bep322Live: flag(env, "KOVO_BEP322_LIVE"),
+    bep322RpcUrl: str(env, "BEP322_RPC_URL") ?? "https://rpc.48.club",
+    dataDir: path.resolve(str(env, "KOVO_DATA_DIR") ?? "data"),
+  };
+}
+
+export const CONTRACTS = {
+  erc8004IdentityRegistry: {
+    56: "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    97: "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  },
+  erc5564Announcer: "0x55649E01B5Df198D18D95b5cc5051630cfD45564",
+  pancakeV2Router: {
+    56: "0x10ED43C718714eb63d5aA57B78B54704E256024E",
+    97: "0xD99D1c33F9fC3444f8101754aBC46c52416550D1",
+  },
+  wbnb: {
+    56: "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    97: "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd",
+  },
+  bscUsdt: "0x55d398326f99059fF775485246999027B3197955",
+} as const;

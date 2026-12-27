@@ -1,0 +1,25 @@
+# Secrets and local keys: never commit
+.env
+.env.*
+!.env.example
+data/
+*.key
+*-identity.json
+
+# Generated reports (saved live Nym / harness reports are added deliberately)
+reports/**/*.generated.*
+reports/tmp/
+
+# Build output and dependencies
+node_modules/
+.next/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

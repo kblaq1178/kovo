@@ -1,0 +1,27 @@
+{
+  "name": "kovo",
+  "version": "0.1.0",
+  "description": "Privacy proxy for AI agents on BNB Chain: network (Nym), identity (ERC-5564 spending wallet), and payment privacy.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit -p tsconfig.json"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@noble/curves": "^1.9.8",
+    "@noble/hashes": "^1.8.2",
+    "viem": "^2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}
