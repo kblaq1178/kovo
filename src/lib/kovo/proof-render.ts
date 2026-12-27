@@ -25,7 +25,12 @@ export function renderProofMarkdown(r: ProofReport): string {
   out.push(`- **Transport:** ${r.transport.label}`);
   out.push(`- **Generated:** ${r.generatedAt}`);
   out.push(`- **Runs per mode:** ${r.run.samples}`);
+  out.push(`- **Chain data:** ${r.chainData.mockData ? "**MOCK** (not BNB Chain)" : `live (${r.chainData.rpcHosts.join(", ")})`}`);
   out.push("");
+  if (r.chainData.mockData) {
+    out.push(`> **Mock chain data.** ${r.chainData.detail} This report is a format and behaviour check only.`);
+    out.push("");
+  }
   if (r.transport.state === "harness") {
     out.push(`> **Not live Nym traffic.** This report was produced with the Local Mixnet Proxy Harness, a local test hop with simulated latency. It does not change the public IP address and does not claim a Nym exit IP.`);
     out.push("");
@@ -165,6 +170,9 @@ export type ReportKind = "live-nym" | "harness";
 export function reportKind(r: ProofReport): ReportKind {
   if (r.transport.state === "harness") return "harness";
   if (r.transport.state === "live-nym") {
+    if (r.chainData?.mockData !== false) {
+      throw new Error("Refusing to write a live Nym report: it uses mock chain data (or does not say where its chain data came from).");
+    }
     const loop = [r.run.destinations.alphaUrl, r.run.destinations.bep322Url].filter((u) => {
       const h = new URL(u).hostname.replace(/^\[|\]$/g, "");
       return h === "localhost" || isLoopbackAddress(h);

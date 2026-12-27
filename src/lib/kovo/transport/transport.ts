@@ -67,6 +67,8 @@ export class EgressLedger {
   directEgressAttemptsInKovoMode = 0;
   localDnsQueriesInKovoMode = 0;
   refused = 0;
+  /** JSON-RPC responses that identified themselves as mock chain data (x-kovo-mock-chain). */
+  mockChainResponses = 0;
 }
 
 interface EgressScope {

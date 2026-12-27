@@ -69,6 +69,8 @@ export interface ProofReport {
     socks5Url: string;
     detail: string;
   };
+  /** Where the chain data came from. "mock" reports can never be saved as live Nym reports. */
+  chainData: { source: "live" | "mock"; mockData: boolean; rpcHosts: string[]; detail: string };
   honesty: string;
   summary: Check[];
   part1_outboundFlows: {
@@ -173,6 +175,8 @@ export interface ProofInput {
   urls: FlowUrls;
   samplesRequested: number;
   fundingReceipt?: SimulatedFundingReceipt | null;
+  /** True if the run used mock chain data (declared, or detected from x-kovo-mock-chain responses). */
+  mockChainData?: boolean;
 }
 
 const hostOf = (u: string) => new URL(u).host;
@@ -351,11 +355,21 @@ export function buildProofReport(input: ProofInput): ProofReport {
     { name: "IP address hidden (Live Nym only)", pass: ipIsolationClaimed ? true : null, detail: ipIsolationClaimed ? `exit ${exitIps.join(", ")} vs direct ${directIp}` : "not claimed for this run" },
   ];
 
+  const mock = input.mockChainData === true;
+  const rpcHosts = [...new Set([hostOf(input.urls.rpcUrl), hostOf(input.urls.testnetRpcUrl)])];
   return {
     kind: "kovo-proof-report",
     version: 1,
     generatedAt: new Date().toISOString(),
     transport: { state: st.state, label: st.label, liveNym, claimsNymExit: st.claimsNymExit, socks5Url: st.socks5Url, detail: st.detail },
+    chainData: {
+      source: mock ? "mock" : "live",
+      mockData: mock,
+      rpcHosts,
+      detail: mock
+        ? `MOCK CHAIN DATA: the BSC JSON-RPC answers came from a local mock node (${rpcHosts.join(", ")}), not BNB Chain. Block numbers, balances, quotes and simulations are not real.`
+        : `BSC JSON-RPC answers came from ${rpcHosts.join(", ")}.`,
+    },
     honesty,
     summary,
     part1_outboundFlows: {
@@ -402,6 +416,8 @@ export interface RunProofOptions {
   samples?: number;
   harnessConnects?: HarnessConnect[] | null;
   privacyPools?: boolean;
+  /** Declare that the RPC endpoints serve mock chain data (also detected automatically). */
+  mockChainData?: boolean;
   onProgress?: (message: string) => void;
   /** Receives every private key used in the run, for assertNoSecrets before writing. */
   collectSecrets?: Uint8Array[];
@@ -443,5 +459,6 @@ export async function runProofHarness(o: RunProofOptions): Promise<ProofReport> 
     urls: o.urls,
     samplesRequested: n,
     fundingReceipt,
+    mockChainData: o.mockChainData === true || o.direct.ledger.mockChainResponses > 0 || o.kovo.ledger.mockChainResponses > 0,
   });
 }

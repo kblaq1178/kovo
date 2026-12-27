@@ -9,6 +9,8 @@ data/
 # Generated reports (saved live Nym / harness reports are added deliberately)
 reports/**/*.generated.*
 reports/tmp/
+# Harness reports are local only; only the live Nym report (Markdown + JSON) is committed.
+reports/harness/
 
 # Build output and dependencies
 node_modules/

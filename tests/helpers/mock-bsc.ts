@@ -27,6 +27,7 @@ export async function startMockBsc(): Promise<MockBsc> {
     const ok = (result: unknown) => res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
     const err = (code: number, message: string) => res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
     res.setHeader("content-type", "application/json");
+    res.setHeader("x-kovo-mock-chain", "1");
     switch (method) {
       case "eth_blockNumber": return ok(chain === "mainnet" ? "0x2e1a3b0" : "0x3b9aca0");
       case "eth_chainId": return ok(chain === "mainnet" ? "0x38" : "0x61");

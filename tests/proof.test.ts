@@ -208,6 +208,7 @@ describe("writing reports", () => {
     expect(() => writeProofReport(report, { outDir: path.join(tmp, "reports", "live-nym"), secrets })).toThrow(/harness report into a live-nym folder/);
     const live: ProofReport = {
       ...report,
+      chainData: { ...report.chainData, source: "live", mockData: false },
       transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true },
       part2_sourceIp: { ...report.part2_sourceIp, ipIsolationClaimed: true },
       run: { ...report.run, destinations: { ...report.run.destinations, alphaUrl: "https://kovo.example/api/v1/alpha", bep322Url: "https://kovo.example/api/v1/bep322" } },
@@ -219,10 +220,30 @@ describe("writing reports", () => {
   });
 
   it("refuses a live Nym report with loopback destinations, or without proven IP isolation", () => {
-    const base: ProofReport = { ...report, transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true }, part2_sourceIp: { ...report.part2_sourceIp, ipIsolationClaimed: true } };
+    const base: ProofReport = { ...report, chainData: { ...report.chainData, source: "live", mockData: false }, transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true }, part2_sourceIp: { ...report.part2_sourceIp, ipIsolationClaimed: true } };
     expect(() => reportKind(base)).toThrow(/loopback/);
     const unproven: ProofReport = { ...base, part2_sourceIp: { ...base.part2_sourceIp, ipIsolationClaimed: false }, run: { ...base.run, destinations: { ...base.run.destinations, alphaUrl: "https://kovo.example/a", bep322Url: "https://kovo.example/b" } } };
     expect(() => reportKind(unproven)).toThrow(/not every flow/);
+  });
+
+  it("labels mock chain data in Markdown and JSON, and never saves it as a live Nym report", () => {
+    expect(report.chainData).toMatchObject({ source: "mock", mockData: true });
+    const md = renderProofMarkdown(report);
+    expect(md).toContain("**Chain data:** **MOCK** (not BNB Chain)");
+    expect(md).toContain("> **Mock chain data.**");
+    expect(JSON.parse(reportToJson(report)).chainData).toMatchObject({ source: "mock", mockData: true });
+    expect(JSON.parse(reportToJson(report)).chainData.detail).toMatch(/^MOCK CHAIN DATA/);
+    const liveButMock: ProofReport = {
+      ...report,
+      transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true },
+      part2_sourceIp: { ...report.part2_sourceIp, ipIsolationClaimed: true },
+      run: { ...report.run, destinations: { ...report.run.destinations, alphaUrl: "https://kovo.example/a", bep322Url: "https://kovo.example/b" } },
+    };
+    expect(() => reportKind(liveButMock)).toThrow(/mock chain data/);
+    const unknownSource = { ...liveButMock, chainData: undefined } as unknown as ProofReport;
+    expect(() => reportKind(unknownSource)).toThrow(/mock chain data/);
+    // A harness report may carry mock data, labelled.
+    expect(reportKind(report)).toBe("harness");
   });
 
   it("refuses to write when Kovo stopped every request", () => {

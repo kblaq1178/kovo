@@ -5,6 +5,9 @@ import { outboundHeaders, type AgentContext } from "./scrub.js";
 import type { KovoMode } from "./session.js";
 import type { FlowName, KovoTransport } from "./transport/index.js";
 
+/** Response header a mock/test JSON-RPC node sets so reports can never present its data as live. */
+export const MOCK_CHAIN_HEADER = "x-kovo-mock-chain";
+
 export class RpcError extends Error {
   override readonly name = "RpcError";
   constructor(message: string, readonly code?: number, readonly data?: unknown) {
@@ -37,6 +40,7 @@ export async function rpcCallFull<T = unknown>(
     { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }), timeoutMs: 60_000 },
     { flow: ctx.flow, purpose: method },
   );
+  if (res.headers[MOCK_CHAIN_HEADER]) ctx.transport.ledger.mockChainResponses += 1;
   let j: { result?: T; error?: { code: number; message: string; data?: unknown } };
   try {
     j = JSON.parse(res.body);
