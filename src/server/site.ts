@@ -30,7 +30,7 @@ interface SiteState {
   resolved?: { r: ResolvedTransport; at: number; key: string };
   latest?: { snapshot: DemoSnapshot; at: number };
   running?: Promise<DemoSnapshot>;
-  reportBusy?: boolean;
+  jobs?: Map<string, ReportJob>;
 }
 const g = globalThis as typeof globalThis & { __kovoSite?: SiteState };
 const state: SiteState = (g.__kovoSite ??= {});
@@ -214,25 +214,80 @@ export async function lostConnection(origin: string): Promise<KillSwitchResult> 
   return runFailClosedKillSwitch(killSwitchFlows(flowUrlsFor(origin)), { ipEchoUrl: config().ipEchoUrl });
 }
 
-export async function generateReport(origin: string, samples = 3): Promise<{ report: ProofReport; markdown: string; json: string; fileBase: string }> {
-  if (state.reportBusy) throw new SiteError(429, "A report is already being generated. Try again in a minute.");
-  state.reportBusy = true;
-  try {
-    const r = await transportStatus();
-    if (!r.status.usable) throw new SiteError(503, `Kovo stopped every request (${r.status.label}), so there is nothing to report yet.`);
-    const report = await runProofHarness({
-      identity: identity(),
-      direct: new KovoTransport({ mode: "direct", status: {} as TransportStatus, ledger: new EgressLedger() }),
-      kovo: new KovoTransport({ mode: "kovo", status: r.status, ledger: new EgressLedger() }),
-      urls: flowUrlsFor(origin),
-      samples,
-      harnessConnects: r.harness?.connects ?? null,
-    });
-    const fileBase = `kovo-proof-${report.transport.state}-${report.generatedAt.replace(/[:.]/g, "-")}`;
-    return { report, markdown: renderProofMarkdown(report), json: reportToJson(report), fileBase };
-  } finally {
-    state.reportBusy = false;
-  }
+export interface ReportResult { report: ProofReport; markdown: string; json: string; fileBase: string }
+
+/** A report runs in the background; the page polls for it, so short request limits do not matter. */
+export interface ReportJob {
+  id: string;
+  status: "running" | "done" | "error";
+  progress: string;
+  samples: number;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  result: ReportResult | null;
+}
+
+const JOB_TTL_MS = 30 * 60_000;
+function jobs(): Map<string, ReportJob> {
+  const m = (state.jobs ??= new Map());
+  const now = Date.now();
+  for (const [id, j] of m) if (j.status !== "running" && now - Date.parse(j.finishedAt ?? j.startedAt) > JOB_TTL_MS) m.delete(id);
+  return m;
+}
+
+/**
+ * Starts a report in the background and returns at once. Only one report runs at a time: if one
+ * is running, its job is returned. Refuses up front (HTTP 503) when Kovo would stop every request.
+ */
+export async function startReport(origin: string, samples = 3): Promise<ReportJob> {
+  const running = [...jobs().values()].find((j) => j.status === "running");
+  if (running) return running;
+  const r = await transportStatus();
+  if (!r.status.usable) throw new SiteError(503, `Kovo stopped every request (${r.status.label}), so there is nothing to report yet.`);
+  const job: ReportJob = {
+    id: `rpt_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    status: "running",
+    progress: "Starting…",
+    samples,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    error: null,
+    result: null,
+  };
+  jobs().set(job.id, job);
+  void (async () => {
+    try {
+      const report = await runProofHarness({
+        identity: identity(),
+        direct: new KovoTransport({ mode: "direct", status: {} as TransportStatus, ledger: new EgressLedger() }),
+        kovo: new KovoTransport({ mode: "kovo", status: r.status, ledger: new EgressLedger() }),
+        urls: flowUrlsFor(origin),
+        samples,
+        harnessConnects: r.harness?.connects ?? null,
+        onProgress: (m) => (job.progress = m),
+      });
+      const fileBase = `kovo-proof-${report.transport.state}-${report.generatedAt.replace(/[:.]/g, "-")}`;
+      job.result = { report, markdown: renderProofMarkdown(report), json: reportToJson(report), fileBase };
+      job.status = "done";
+      job.progress = "Report written.";
+    } catch (e) {
+      job.status = "error";
+      job.error = (e as Error).name === "KovoFailClosedError" ? (e as Error).message : "The report could not be written.";
+    } finally {
+      job.finishedAt = new Date().toISOString();
+    }
+  })();
+  return job;
+}
+
+export function getJob(id: string): ReportJob | undefined {
+  return jobs().get(id);
+}
+
+/** Job status for polling; the report itself is included once it is done. */
+export function jobView(j: ReportJob) {
+  return { id: j.id, status: j.status, progress: j.progress, samples: j.samples, startedAt: j.startedAt, finishedAt: j.finishedAt, error: j.error, result: j.result };
 }
 
 export function identityView() {

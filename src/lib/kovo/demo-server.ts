@@ -16,7 +16,14 @@ export interface DemoServer {
 
 export const OBSERVATIONS_PATH = "/api/v1/observations";
 
-export async function startDemoServer(opts: { host?: string; port?: number; seller?: AlphaSeller; simulator?: Bep322Simulator } = {}): Promise<DemoServer> {
+export async function startDemoServer(opts: {
+  host?: string;
+  port?: number;
+  seller?: AlphaSeller;
+  simulator?: Bep322Simulator;
+  /** Serve /api/v1/observations too. Off for anything exposed through a tunnel. Default true. */
+  observations?: boolean;
+} = {}): Promise<DemoServer> {
   const seller = opts.seller ?? new AlphaSeller();
   const simulator = opts.simulator ?? new Bep322Simulator();
   const server = http.createServer(async (req, res) => {
@@ -30,7 +37,7 @@ export async function startDemoServer(opts: { host?: string; port?: number; sell
     try {
       if (path === ALPHA_PATH) out = await seller.handle(sreq);
       else if (path === BEP322_PATH) out = await simulator.handle(sreq);
-      else if (path === OBSERVATIONS_PATH)
+      else if (path === OBSERVATIONS_PATH && opts.observations !== false)
         out = { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ seller: seller.observations.slice(-50), submissions: simulator.observations.slice(-50) }) };
       else out = { status: 404, headers: { "content-type": "application/json" }, body: '{"error":"not found"}' };
     } catch (e) {

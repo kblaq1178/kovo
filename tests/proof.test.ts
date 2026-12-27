@@ -8,7 +8,7 @@ import { fromHex } from "../src/lib/kovo/crypto/keys";
 import { startDemoServer, type DemoServer } from "../src/lib/kovo/demo-server";
 import type { FlowUrls } from "../src/lib/kovo/flows";
 import { latencyStats, runProofHarness, type ProofReport } from "../src/lib/kovo/proof";
-import { assertNoSecrets, renderProofMarkdown, reportKind, reportToJson, writeProofReport } from "../src/lib/kovo/proof-render";
+import { assertNoSecrets, maskIp, redactIps, renderProofMarkdown, reportKind, reportToJson, writeProofReport } from "../src/lib/kovo/proof-render";
 import { KovoTransport, LocalMixnetHarness, resolveTransport, type TransportStatus } from "../src/lib/kovo/transport/index";
 import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
@@ -244,6 +244,25 @@ describe("writing reports", () => {
     expect(() => reportKind(unknownSource)).toThrow(/mock chain data/);
     // A harness report may carry mock data, labelled.
     expect(reportKind(report)).toBe("harness");
+  });
+
+  it("masks the operator's own IP in saved files, keeping the comparison result", () => {
+    expect(maskIp("102.89.34.17")).toBe("102.89.x.x");
+    expect(maskIp("2001:db8:1:2::5")).toBe("2001:db8:…");
+    expect(redactIps("seen 102.89.34.17 and 198.51.100.73", ["102.89.34.17"])).toBe("seen 102.89.x.x and 198.51.100.73");
+    const live: ProofReport = {
+      ...report,
+      chainData: { ...report.chainData, source: "live", mockData: false },
+      transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true },
+      part2_sourceIp: { ...report.part2_sourceIp, ipIsolationClaimed: true, directIp: "102.89.34.17", exitIps: ["198.51.100.73"], differ: true },
+      run: { ...report.run, destinations: { ...report.run.destinations, alphaUrl: "https://t.example/api/v1/alpha", bep322Url: "https://t.example/api/v1/bep322" } },
+    };
+    const w = writeProofReport(live, { reportsDir: path.join(tmp, "redact"), secrets, redactIps: ["102.89.34.17"] });
+    const md = fs.readFileSync(w.markdownPath, "utf8");
+    const json = JSON.parse(fs.readFileSync(w.jsonPath, "utf8"));
+    expect(md).not.toContain("102.89.34.17");
+    expect(md).toContain("| 102.89.x.x | 198.51.100.73 | yes |");
+    expect(json.part2_sourceIp).toMatchObject({ directIp: "102.89.x.x", differ: true, ipIsolationClaimed: true });
   });
 
   it("refuses to write when Kovo stopped every request", () => {

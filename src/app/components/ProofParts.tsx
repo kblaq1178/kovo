@@ -14,7 +14,7 @@ const PARTS = [
 const TASK = { "paid-data": "Market data", rpc: "Chain reads", swap: "Trade" } as const;
 
 export function ProofParts() {
-  const { report, reportPhase, reportError, reportStartedAt, runReport, kill } = useKovo();
+  const { report, reportPhase, reportError, reportStartedAt, reportProgress, runReport, kill } = useKovo();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (reportPhase !== "running") return;
@@ -65,7 +65,7 @@ export function ProofParts() {
         <button className="btn" type="button" disabled={!report} onClick={() => report && download(report.json, `${report.fileBase}.json`, "application/json")}>Download JSON</button>
       </div>
       <p className="progress" aria-live="polite">
-        {reportPhase === "running" && `Running the three tasks without and with Kovo, three times each, then the lost-connection test… ${elapsed} s`}
+        {reportPhase === "running" && `${reportProgress || "Starting…"} ${elapsed} s`}
         {reportPhase === "error" && `The report could not be written: ${reportError}`}
         {reportPhase === "done" && r && `Report written on ${r.transport.label}${r.chainData.mockData ? ", with mock chain data (test setup)" : ""}.`}
       </p>

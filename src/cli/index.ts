@@ -56,8 +56,11 @@ Usage: kovo <command> [options]   (or: npm run kovo -- <command> [options])
   stealth [--label L]     Print a fresh ERC-5564 spending address
           [--unsafe-print-key]  also print its private key (trusted machine only)
   run [--privacy-pools]   Run the three tasks without and with Kovo, and the lost-connection test
-  proof [--out DIR] [--samples N] [--privacy-pools]
+  proof [--out DIR] [--samples N] [--privacy-pools] [--redact-direct-ip]
                           Write the four-part proof report (Markdown and JSON)
+  serve-demo [--port 8790]
+                          Serve only the demo seller and trade simulator on 127.0.0.1
+                          (for a temporary tunnel during a live Nym run)
   proxy [--port ${DEFAULT_PROXY_PORT}] [--label L]
                           Start the local proxy on 127.0.0.1
   identity                Check the public identity wallet (separate from spending runs)
@@ -175,7 +178,12 @@ async function proof(a: Args): Promise<number> {
     }
     const secrets: Uint8Array[] = [];
     const report = await client.runProofHarness({ samples, onProgress: (m) => out(m), collectSecrets: secrets });
-    const written = writeProofReport(report, { outDir: a.values.get("--out"), secrets });
+    const redact = a.flags.has("--redact-direct-ip")
+      ? [report.part2_sourceIp.directIp, ...report.part1_outboundFlows.flows.map((f) => f.directEchoIp), report.part2_sourceIp.evidence.paidData.direct?.sellerCallerIp ?? null]
+          .filter((x): x is string => !!x && !(report.part2_sourceIp.exitIps as string[]).includes(x))
+      : [];
+    const written = writeProofReport(report, { outDir: a.values.get("--out"), secrets, redactIps: redact });
+    if (redact.length) out(`Masked the operator's own IP address in the saved report (${[...new Set(redact)].length} address).`);
     out("");
     for (const c of report.summary) out(`${c.pass === null ? "n/a " : c.pass ? "pass" : "FAIL"}  ${c.name}`);
     out("");
@@ -204,6 +212,25 @@ async function proxy(a: Args): Promise<number> {
     process.once("SIGTERM", stop);
   });
   await p.close();
+  out("Stopped.");
+  return 0;
+}
+
+async function serveDemo(a: Args): Promise<number> {
+  const port = Number(a.values.get("--port") ?? 8790);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be 0-65535");
+  const { startDemoServer } = await import("../lib/kovo/demo-server");
+  const config = loadConfig();
+  const { AlphaSeller } = await import("../lib/kovo/seller");
+  const d = await startDemoServer({ host: "127.0.0.1", port, observations: false, seller: new AlphaSeller({ macKey: config.challengeMacKey }) });
+  out(`Demo seller:     ${d.baseUrl}/api/v1/alpha`);
+  out(`Trade simulator: ${d.baseUrl}/api/v1/bep322  (dry run, never broadcasts)`);
+  out("Nothing else is served. Point a temporary tunnel at this address only. Ctrl+C to stop.");
+  await new Promise<void>((resolve) => {
+    process.once("SIGINT", () => resolve());
+    process.once("SIGTERM", () => resolve());
+  });
+  await d.close();
   out("Stopped.");
   return 0;
 }
@@ -244,6 +271,7 @@ export async function main(argv: string[]): Promise<number> {
       case "proof": return await proof(a);
       case "proxy": return await proxy(a);
       case "identity": return await identity(a);
+      case "serve-demo": return await serveDemo(a);
       case "":
       case "help":
         out(HELP);

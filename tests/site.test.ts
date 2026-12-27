@@ -56,6 +56,13 @@ describe("origin guard", () => {
     expect(originFor(new Request("https://evil.example/api/demo"))).toBe("https://kovo.example");
   });
 
+  it("never trusts forwarded host headers; the configured public base URL wins", () => {
+    const forged = new Request("http://localhost:3000/api/demo", { headers: { "x-forwarded-host": "evil.example", "x-forwarded-proto": "https", host: "evil.example" } });
+    expect(originFor(forged)).toBe("http://localhost:3000");
+    vi.stubEnv("KOVO_PUBLIC_BASE_URL", "https://kovo-demo.example");
+    expect(originFor(forged)).toBe("https://kovo-demo.example");
+  });
+
   it("the demo API refuses a foreign origin with HTTP 400", async () => {
     const r = await demo.POST(new Request("https://evil.example/api/demo", { method: "POST", body: "{}" }));
     expect(r.status).toBe(400);
@@ -103,14 +110,26 @@ describe("website API routes", () => {
     expect(await (await lost.POST(post("/api/lost-connection"))).json()).toMatchObject({ summary: "3/3 refused · 0 direct fallbacks", passed: true });
   });
 
-  it("POST /api/report returns the four-part report; GET downloads it", async () => {
-    const r = await (await report.POST(post("/api/report", { samples: 1 }))).json();
-    expect(r.markdown.match(/^## Part \d/gm)).toEqual(["## Part 1", "## Part 2", "## Part 3", "## Part 4"]);
-    expect(r.report.chainData.mockData).toBe(true);
-    expect(r.markdown.toLowerCase()).not.toContain(identityKeyHex());
-    const g = await report.GET(req("/api/report?format=json&samples=1"));
+  it("POST /api/report starts a background job; the page collects it; GET downloads it", async () => {
+    const start = await report.POST(post("/api/report", { samples: 1 }));
+    expect(start.status).toBe(202);
+    let job = await start.json();
+    expect(job).toMatchObject({ status: "running", samples: 1, result: null });
+    // A second start while running returns the same job instead of a second run.
+    expect((await (await report.POST(post("/api/report", { samples: 1 }))).json()).id).toBe(job.id);
+    expect((await report.GET(req(`/api/report?job=${job.id}&format=md`))).status).toBe(409);
+    for (let i = 0; i < 300 && job.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      job = await (await report.GET(req(`/api/report?job=${job.id}`))).json();
+    }
+    expect(job.status).toBe("done");
+    expect(job.result.markdown.match(/^## Part \d/gm)).toEqual(["## Part 1", "## Part 2", "## Part 3", "## Part 4"]);
+    expect(job.result.report.chainData.mockData).toBe(true);
+    expect(job.result.markdown.toLowerCase()).not.toContain(identityKeyHex());
+    const g = await report.GET(req(`/api/report?job=${job.id}&format=json`));
     expect(g.headers.get("content-disposition")).toMatch(/attachment; filename="kovo-proof-harness-.*\.json"/);
     expect(JSON.parse(await g.text()).kind).toBe("kovo-proof-report");
+    expect((await report.GET(req("/api/report?job=nope"))).status).toBe(404);
   });
 
   it("with Nym unreachable: the demo shows Kovo stopped, and no report is written", async () => {
@@ -121,7 +140,7 @@ describe("website API routes", () => {
     expect(s.kovo.refused).toBe(true);
     expect(s.direct.ok.paidData).toBe(true);
     const r = await report.POST(post("/api/report", { samples: 1 }));
-    expect(r.status).toBe(503);
+    expect(r.status).toBe(503); // refused up front, no job started
     expect((await r.json()).error).toMatch(/stopped every request/);
   });
 });

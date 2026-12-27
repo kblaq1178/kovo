@@ -6,6 +6,7 @@ import type { KillSwitchResult } from "../../lib/kovo/transport";
 import type { ProofReport } from "../../lib/kovo/proof";
 
 export interface ReportResult { report: ProofReport; markdown: string; json: string; fileBase: string }
+interface JobView { id: string; status: "running" | "done" | "error"; progress: string; error: string | null; result: ReportResult | null }
 type Phase = "idle" | "running" | "done" | "error";
 
 interface KovoState {
@@ -20,6 +21,7 @@ interface KovoState {
   reportPhase: Phase;
   reportError: string | null;
   reportStartedAt: number | null;
+  reportProgress: string;
   runReport(): Promise<ReportResult | null>;
 }
 
@@ -42,6 +44,7 @@ export function KovoProvider({ children }: { children: React.ReactNode }) {
   const [reportPhase, setReportPhase] = useState<Phase>("idle");
   const [reportError, setReportError] = useState<string | null>(null);
   const [reportStartedAt, setReportStartedAt] = useState<number | null>(null);
+  const [reportProgress, setReportProgress] = useState("");
   const started = useRef(false);
 
   const load = useCallback(async (fresh: boolean) => {
@@ -70,11 +73,21 @@ export function KovoProvider({ children }: { children: React.ReactNode }) {
     setReportPhase("running");
     setReportError(null);
     setReportStartedAt(Date.now());
+    setReportProgress("Starting…");
     try {
-      const r = await call<ReportResult>("/api/report", { method: "POST", body: JSON.stringify({ samples: 3 }) });
-      setReport(r);
+      // Start in the background, then collect the finished report.
+      let job = await call<JobView>("/api/report", { method: "POST", body: JSON.stringify({ samples: 3 }) });
+      const deadline = Date.now() + 10 * 60_000;
+      while (job.status === "running") {
+        if (Date.now() > deadline) throw new Error("The report is taking too long. Try again later.");
+        await new Promise((r) => setTimeout(r, 2000));
+        job = await call<JobView>(`/api/report?job=${encodeURIComponent(job.id)}`);
+        setReportProgress(job.progress);
+      }
+      if (job.status === "error" || !job.result) throw new Error(job.error ?? "The report could not be written.");
+      setReport(job.result);
       setReportPhase("done");
-      return r;
+      return job.result;
     } catch (e) {
       setReportError((e as Error).message);
       setReportPhase("error");
@@ -90,7 +103,7 @@ export function KovoProvider({ children }: { children: React.ReactNode }) {
   }, [load, runKill]);
 
   return (
-    <Ctx.Provider value={{ snapshot, demoPhase, demoError, runDemo: () => load(true), kill, killPhase, runKill, report, reportPhase, reportError, reportStartedAt, runReport }}>
+    <Ctx.Provider value={{ snapshot, demoPhase, demoError, runDemo: () => load(true), kill, killPhase, runKill, report, reportPhase, reportError, reportStartedAt, reportProgress, runReport }}>
       {children}
     </Ctx.Provider>
   );

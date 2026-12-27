@@ -264,6 +264,12 @@ npm run proof -- --samples 5 --privacy-pools
 npm run proof -- --out C:\path\to\folder\harness
 ```
 
+## Live Nym run
+
+The steps for recording the saved live Nym report (WSL2 Nym client, demo seller and
+simulator, temporary tunnel, `scripts/live-nym-run.ps1`) are in
+[live-nym-verification.md](live-nym-verification.md). Run them only after approval.
+
 ## Linux and macOS
 
 Run the client directly with `bash scripts/start-nym.sh` (options: `--provider`, `--reinit`,

@@ -184,15 +184,31 @@ export function reportKind(r: ProofReport): ReportKind {
   throw new Error(`Refusing to write a report: Kovo stopped every request (${r.transport.label}). Start the Nym client, or set KOVO_TRANSPORT=harness for a labelled harness run.`);
 }
 
-export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[] } = {}) {
+/** "102.89.34.17" becomes "102.89.x.x"; IPv6 keeps its first two groups. */
+export function maskIp(ip: string): string {
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip.split(".").slice(0, 2).join(".") + ".x.x";
+  if (ip.includes(":")) return ip.split(":").slice(0, 2).join(":") + ":…";
+  return "redacted";
+}
+
+/** Replaces every occurrence of the given IP addresses with a masked form. */
+export function redactIps(text: string, ips: string[]): string {
+  let out = text;
+  for (const ip of ips.filter((x) => x && x.length >= 3)) out = out.split(ip).join(maskIp(ip));
+  return out;
+}
+
+export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[]; redactIps?: string[] } = {}) {
   const kind = reportKind(r);
   // Runtime output folder (CLI only), not a bundled asset.
   const dir = path.resolve(/* turbopackIgnore: true */ opts.outDir ?? path.join(opts.reportsDir ?? "reports", kind));
   const parts = dir.split(/[\\/]+/);
   if (kind !== "live-nym" && parts.includes("live-nym")) throw new Error("Refusing to write a harness report into a live-nym folder.");
   if (kind === "live-nym" && parts.includes("harness")) throw new Error("Refusing to write a live Nym report into a harness folder.");
-  const md = renderProofMarkdown(r);
-  const json = reportToJson(r);
+  // Redaction happens after the comparison, so "Different: yes" stays true; only the
+  // operator's own address is masked in the saved files.
+  const md = redactIps(renderProofMarkdown(r), opts.redactIps ?? []);
+  const json = redactIps(reportToJson(r), opts.redactIps ?? []);
   assertNoSecrets(md, opts.secrets ?? []);
   assertNoSecrets(json, opts.secrets ?? []);
   fs.mkdirSync(dir, { recursive: true });

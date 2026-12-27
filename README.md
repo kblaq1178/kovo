@@ -1,0 +1,247 @@
+# Kovo
+
+Kovo is a privacy proxy for AI agents on BNB Chain. Point an agent at Kovo, and its paid-data requests, chain reads, and swaps go out through the Nym mixnet instead of from your IP address. Kovo also pays and signs from a fresh spending wallet, so the agent's public identity is not the address that spends, and it removes identifying details from payment requests. If the private connection fails, Kovo stops rather than sending directly.
+
+**Three protections, one connection:** network (Nym mixnet), identity (a separate ERC-5564 spending wallet), and payments (no identifying details).
+
+- **Track:** BNB Chain Privacy Hackathon, Nym: Network Privacy for Wallets, Apps and Agents
+- **Demo:** not deployed yet
+- **Video:** not recorded yet
+- **X post:** draft only, not posted
+- **Live Nym report:** not recorded yet (see [live Nym verification](docs/live-nym-verification.md))
+- **License:** not chosen yet
+
+## The problem
+
+An AI agent that trades or buys market data on BNB Chain gives itself away in three ways every time it acts:
+
+1. **Its identity is tied to its spending.** When the agent's public ERC-8004 identity wallet pays for data and signs trades, anyone watching can connect the agent to everything it does.
+2. **Its payments reveal what it is doing.** x402/B402 payment requests can carry details such as `resource_url`, `description`, and `reason` ("pre-trade-signal", "CAKE/WBNB 15m alpha snapshot for session strategy").
+3. **Its network traffic reveals where it is.** Every request carries the operator's IP address and timing, which can link even "fresh" wallets back to one operator.
+
+Protecting only one of these leaves the others open. Kovo protects all three on the same request.
+
+## Try it in 60 seconds
+
+Windows PowerShell (Node.js 22):
+
+```powershell
+npm install
+```
+```powershell
+$env:KOVO_TRANSPORT = "harness"
+```
+```powershell
+npm run kovo -- run
+```
+
+This runs the three tasks without and with Kovo and prints what changed, then the lost-connection test. `KOVO_TRANSPORT=harness` selects the **Local Mixnet Proxy Harness**, a local test hop: the wallet and payment protections are real, but it does **not** hide your IP address. For that, run the Nym client (below).
+
+![Kovo website, hero with Kovo on](design/screenshots-site/desktop-hero-with.png)
+
+*The website's hero: each dot is a request. The orange cut separates the public identity from the spending wallet; the dotted field is the mixnet (here labelled as the test connection).*
+
+## Architecture
+
+```
+Operator's agent
+   |   Kovo SDK  /  local proxy (127.0.0.1:8787)  /  CLI  /  website API
+   v
+Kovo core
+   - session: ERC-8004 identity wallet  ->  fresh ERC-5564 stealth spending wallet (Kovo mode)
+   - payment scrubber: identifying headers, resource_url / description / reason
+   - fail-closed socks5h:// transport (no direct fallback, no local DNS)
+   |
+   |  socks5h://127.0.0.1:1080                                    [MIXNET]
+   v
+nym-socks5-client (WSL2 on Windows)  ->  Nym mixnet  ->  exit
+                                                         |-- Flow 1: paid-data seller (x402/B402)
+                                                         |-- Flow 2: BSC mainnet + testnet JSON-RPC
+                                                         |-- Flow 3: trade submission (BEP-322 dry run)
+                                                         +-- IP echo service (once per flow)
+
+[CLEARNET, declared]  direct IP baseline to the echo service
+[CLEARNET, declared]  browser <-> the website's own API
+[CLEARNET, declared]  the Without-Kovo comparison runs
+[CLEARNET, setup]     Harbourmaster provider lookup by the start-nym scripts
+```
+
+Kovo never changes route on its own. With `KOVO_TRANSPORT=nym` (the default), if the Nym client is down or its exit IP is not proven different from yours, every Kovo-mode request is refused with `KovoFailClosedError`.
+
+## What is real and what is simulated
+
+| Part | Real | Simulated or limited |
+| --- | --- | --- |
+| SOCKS5 transport | Real client, `socks5h://` with DNS at the proxy, fail closed | none |
+| Live Nym | Official `nym-socks5-client` 1.1.91; labelled "Live Nym Mixnet" only when the exit IP differs from the direct IP | |
+| Local Mixnet Proxy Harness | A real local SOCKS5 hop with simulated latency | Not Nym; does not change the IP. Only when `KOVO_TRANSPORT=harness` is set |
+| ERC-5564 spending wallet | Real derivation, view tags, key recovery (checked against an independent implementation) | none |
+| ERC-8004 identity | Persistent local identity wallet; live BSC registry and balance reads | Not registered on-chain (optional, needs gas) |
+| Paid data (x402/B402) | HTTP 402 challenge, EIP-712 authorization, server-side verification, receipt | **Payments are signed but not settled.** No tokens move |
+| Chain reads | Live BSC mainnet and testnet JSON-RPC | none |
+| Trade | Real PancakeSwap V2 calldata, `eth_call` / `eth_estimateGas`, signed transaction | **Signed dry run, not broadcast.** Submitted to a dry-run BEP-322 simulator |
+| Privacy Pools funding (optional) | Local note, commitment, Merkle inclusion proof | **Simulated.** No deposit |
+
+## Routing report
+
+`npm run proof` (or the website's "Generate the report") writes the Nym track's four-part report as Markdown and JSON:
+
+1. **Outbound flows: mixnet or clearnet**, with every clearnet exception and its reason, the coverage table and the DNS check.
+2. **Source IP with and without the mixnet.** IP isolation is claimed only for proven live Nym, with every flow's exit IP different from the direct IP.
+3. **Routing bypass prevention:** the lost-connection test (Kovo pointed at a closed SOCKS5 port, all three flows refused, zero direct fallbacks), plus DNS and payment-detail leak checks.
+4. **Latency for three flows:** min, median, p95 and max per flow, with and without Kovo.
+
+Live Nym reports go to `reports/live-nym/`; harness reports go to `reports/harness/` (not committed). A report that used mock chain data is labelled as mock and can never be saved as a live Nym report.
+
+**Live numbers:** pending the live Nym run (Milestone 8). The lost-connection result in every run so far: **3/3 refused · 0 direct fallbacks**.
+
+## Threat model in short
+
+With live Nym, the services your agent contacts see a Nym exit instead of your IP; they see a fresh spending wallet instead of the agent's public identity; and they receive no `resource_url`, `description`, `reason`, or identifying headers. Transactions on BNB Chain stay public, including trade amounts, and funding the spending wallet straight from the identity would link the two. Full details: [docs/threat-model.md](docs/threat-model.md).
+
+## Quickstart
+
+### Windows PowerShell
+
+Requirements: Node.js 22, npm, and WSL2 (Ubuntu) for the Nym client. Full guide: [docs/windows.md](docs/windows.md).
+
+```powershell
+npm install
+```
+```powershell
+Copy-Item .env.example .env
+```
+
+Start the Nym client in WSL2 (first run picks a current provider), and leave the window open:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-nym-wsl.ps1
+```
+
+In a second window, confirm live Nym, then run Kovo with live Nym required:
+
+```powershell
+npx tsx scripts/check-nym.ts
+```
+```powershell
+$env:KOVO_REQUIRE_LIVE_NYM = "1"
+```
+```powershell
+npm run kovo -- run
+```
+
+### Linux and macOS
+
+```bash
+npm install
+```
+```bash
+bash scripts/start-nym.sh
+```
+```bash
+npx tsx scripts/check-nym.ts
+```
+```bash
+KOVO_REQUIRE_LIVE_NYM=1 npm run kovo -- run
+```
+
+### The website
+
+```powershell
+npm run build
+```
+```powershell
+npm run start
+```
+
+Open `http://localhost:3000`. Without Nym running, the page says so and Kovo-mode requests are stopped; set `KOVO_TRANSPORT=harness` first to see the demo with the labelled test connection.
+
+## Reference
+
+### Command line (`npm run kovo -- <command>`)
+
+| Command | What it does |
+| --- | --- |
+| `status` | Compares the direct IP with the SOCKS5 exit IP; Live Nym Mixnet or stopped |
+| `stealth [--label L]` | Prints a fresh ERC-5564 spending address. The key stays hidden unless `--unsafe-print-key` |
+| `run [--privacy-pools]` | The three tasks without and with Kovo, what changed, and the lost-connection test |
+| `proof [--out DIR] [--samples N] [--redact-direct-ip]` | Writes the four-part report (Markdown and JSON). Same as `npm run proof` |
+| `proxy [--port 8787]` | Starts the local proxy on 127.0.0.1 |
+| `identity` | Reads the public identity wallet, separately from spending runs |
+| `serve-demo [--port 8790]` | Serves only the demo seller and trade simulator (for a live Nym run) |
+
+Add `--json` to `status`, `stealth`, `run` or `identity` for machine-readable output.
+
+### SDK
+
+```ts
+import { createKovoClient } from "./src/sdk";
+
+const kovo = createKovoClient({ socks5Url: "socks5h://127.0.0.1:1080", mode: "kovo" });
+await kovo.deriveStealthWallet("agent-session");
+await kovo.fetchPaidAlpha(process.env.KOVO_ALPHA_URL!);
+await kovo.rpc("eth_blockNumber");
+await kovo.submitPrivateSwap({ amountInWei: 10n ** 15n });
+await kovo.close();
+```
+
+Methods: `status`, `deriveStealthWallet`, `fetchPaidAlpha`, `rpc`, `submitPrivateSwap`, `forward`, `identityCheck`, `runComparison`, `runFailClosedKillSwitch`, `runProofHarness`, `prepareCompliantFunding`, `close`. In Kovo mode every method that sends anything throws `KovoFailClosedError` when Nym is down. Example: `npm run example`.
+
+### Local proxy (`npm run proxy`, `http://127.0.0.1:8787`)
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /status` | Transport state and label |
+| `GET /alpha` | Paid-data flow through Kovo |
+| `POST /rpc` | JSON-RPC through Kovo (`?chain=testnet` for testnet) |
+| `POST /swap` | Trade dry run through Kovo |
+| `POST /forward` | Any HTTPS URL through Kovo |
+
+Always Kovo mode; the agent's own headers are never forwarded; HTTP 503 with `failClosed: true` when Kovo stops a request. Example: `npm run example:proxy`.
+
+### Settings
+
+See [.env.example](.env.example). The main ones: `NYM_SOCKS5_URL` (must be `socks5h://`), `KOVO_TRANSPORT` (`nym` or `harness`), `KOVO_REQUIRE_LIVE_NYM`, `BSC_RPC_URL`, `BSC_TESTNET_RPC_URL`, `IP_ECHO_URL`, `KOVO_PUBLIC_BASE_URL`, `KOVO_ALPHA_URL`, `KOVO_BEP322_URL`.
+
+## Tests
+
+```powershell
+npm run typecheck
+```
+```powershell
+npm test
+```
+```powershell
+npm run build
+```
+
+The test suite covers the ERC-5564 derivation (with a vector from an independent implementation), payment scrubbing, the x402 seller (wrong signer, expired, tampered, reused nonce), the PancakeSwap calldata and dry run, the BEP-322 simulator, `socks5://` refusal, transport labels, fail closed and the lost-connection test, the report's part order and mock-data labels, the SDK, CLI, local proxy, and every website API route. CI runs the same checks on Ubuntu and Windows with Node 22.
+
+## Repository layout
+
+```
+bin/kovo.mjs            CLI entry
+src/lib/kovo/           core: config, crypto (identity, stealth), session, transport, x402,
+                        seller, rpc, swap, bep322, flows, proof
+src/sdk/                createKovoClient
+src/cli/                commands
+src/proxy/              local proxy
+src/privacy/            optional simulated Privacy Pools funding
+src/server/, src/app/   website and API routes
+examples/               SDK agent, local-proxy agent
+scripts/                proof, start-nym (sh, ps1, WSL2), check-nym, live-nym-run.ps1
+docs/                   judge guide, threat model, live Nym verification, Windows, hosting, submission
+design/                 design proposal, mockups, screenshots
+reports/live-nym/       the saved live Nym report (after the live run)
+tests/
+```
+
+## Limitations
+
+- Transactions on BNB Chain remain public, including trade amounts.
+- Sending funds straight from the public wallet to the spending wallet can link the two.
+- Nym adds seconds of latency, so Kovo is not for high-frequency trading.
+- Even with the IP hidden, a service can try to link requests by timing.
+- Kovo cannot protect against a compromised operator machine.
+- In this demo, payments are signed but not settled, trades are signed dry runs, and Privacy Pools funding is simulated.
+- The ERC-8004 identity is not registered on-chain in the demo.

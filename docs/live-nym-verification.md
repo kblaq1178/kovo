@@ -1,0 +1,81 @@
+# Live Nym verification
+
+Status: **prepared, not run yet.** This page will hold the setup and the measured results of
+Kovo's own three flows through live Nym. The steps below run only after approval.
+
+## Setup
+
+- **Machine:** Kehinde's Windows PC. Kovo runs in Windows PowerShell; the official
+  `nym-socks5-client` 1.1.91 (release `nym-binaries-v2026.24-kyoto`) runs in WSL2 (Ubuntu) and
+  listens on `127.0.0.1:1080`.
+- **Network Requester:** chosen from Nym's Harbourmaster list (recently pinged, high routing score)
+  by `scripts/start-nym-wsl.ps1`.
+- **Destinations a remote Nym exit must reach:**
+  - Flow 1 (paid data) and Flow 3 (trade submission): the demo seller and the dry-run BEP-322
+    simulator, served by `npm run kovo -- serve-demo` on `127.0.0.1:8790` and exposed through a
+    **temporary HTTPS tunnel**. That server serves only `/api/v1/alpha` and `/api/v1/bep322`;
+    nothing else from the website is exposed.
+  - Flow 2 (chain reads): BSC mainnet `https://bsc-dataseed.bnbchain.org` and testnet
+    `https://data-seed-prebsc-1-s1.bnbchain.org:8545`.
+  - IP echo: `https://api.ipify.org`.
+- **Report settings:** `KOVO_TRANSPORT=nym`, `KOVO_REQUIRE_LIVE_NYM=1`, 5 runs per mode,
+  `--redact-direct-ip` (the operator's own IP is masked in the saved files after the comparison).
+
+## The tunnel
+
+A Cloudflare quick tunnel (`cloudflared`), which needs no account and gives a random
+`https://<name>.trycloudflare.com` address for as long as the command runs.
+
+- It points at `127.0.0.1:8790` only, so only the demo seller and trade simulator are reachable.
+- Anyone who learns the address can call those two endpoints while the tunnel is open. They only
+  issue payment challenges, verify signatures, and decode dry-run transactions; no tokens move and
+  nothing is broadcast.
+- The tunnel is closed right after the run.
+
+## Steps (for approval; nothing below has been run)
+
+Four PowerShell windows, all in the Kovo folder.
+
+**Window 1: the Nym client in WSL2.** Leave it open.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-nym-wsl.ps1
+```
+
+**Window 2: the demo seller and trade simulator only.** Leave it open.
+
+```powershell
+npm run kovo -- serve-demo
+```
+
+**Window 3: the temporary tunnel** (install once with `winget install --id Cloudflare.cloudflared`).
+Leave it open and copy the `https://….trycloudflare.com` address it prints.
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8790
+```
+
+**Window 4: the live run.** It checks that the tunnel answers with HTTP 402, that live Nym is
+proven, asks for a final "yes", then runs the proof.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\live-nym-run.ps1 -TunnelUrl https://<name>.trycloudflare.com
+```
+
+**Afterwards:** Ctrl+C in window 3 (tunnel), then window 2, then window 1. Review the two new files
+in `reports\live-nym\` (Markdown and JSON) before they are committed.
+
+## Known risks
+
+- **Exit policy.** Nym exits only connect to destinations their exit policy allows. HTTPS on port
+  443 is normally allowed; the testnet RPC on **port 8545** may be refused. If the run reports the
+  chain-read flow as failed for that reason, rerun with a testnet endpoint on port 443 from BNB
+  Chain's official RPC list, passed as `-TestnetRpcUrl https://…`, and record the change here.
+- **Provider quality.** If the Nym check does not pass within a few minutes, pick a new provider:
+  `.\scripts\start-nym-wsl.ps1 -Reinit`.
+- **Speed.** Each Kovo-mode request opens a new connection through the mixnet, so a full run with 5
+  samples per mode can take several minutes.
+
+## Results
+
+Pending the live run.

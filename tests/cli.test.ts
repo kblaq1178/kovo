@@ -142,6 +142,23 @@ describe("kovo CLI", () => {
     expect(r.code).toBe(0);
   });
 
+  it("serve-demo: serves only the demo seller and trade simulator", async () => {
+    const seen: Record<string, number> = {};
+    const r = await kovo(["serve-demo", "--port", "0"], {}, {
+      untilStdout: /Demo seller:\s+(http:\/\/127\.0\.0\.1:\d+)[\s\S]*Ctrl\+C/,
+      then: async (out) => {
+        const base = /Demo seller:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(out)![1];
+        seen.alpha = (await fetch(`${base}/api/v1/alpha`)).status;
+        seen.bep322 = (await fetch(`${base}/api/v1/bep322`, { method: "POST", body: "{}" })).status;
+        seen.observations = (await fetch(`${base}/api/v1/observations`)).status;
+        seen.root = (await fetch(`${base}/`)).status;
+      },
+    });
+    expect(seen).toEqual({ alpha: 402, bep322: 200, observations: 404, root: 404 });
+    expect(r.stdout).toContain("never broadcasts");
+    expect(r.code).toBe(0);
+  });
+
   it("unknown commands and bad flags exit 64 with help", async () => {
     expect((await kovo(["frobnicate"])).code).toBe(64);
     expect((await kovo(["proof", "--out"])).code).toBe(64);
