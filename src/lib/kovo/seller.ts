@@ -5,7 +5,7 @@
 import { keccak_256 } from "@noble/hashes/sha3";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
-import { IDENTIFYING_HEADERS, isLoopbackAddress } from "./scrub";
+import { IDENTIFYING_HEADERS, isLoopbackAddress, normalizeIp } from "./scrub";
 import {
   AUTHORIZATION_FIELDS,
   DEMO_ALPHA_PRICE,
@@ -115,9 +115,9 @@ export function callerIpOf(req: SimpleRequest, trustProxy: boolean): string | nu
   if (trustProxy) {
     const xff = (lower(req.headers)["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     const external = xff.find((ip) => !isLoopbackAddress(ip));
-    if (external) return external;
+    if (external) return normalizeIp(external);
   }
-  return req.remoteAddress?.replace(/^::ffff:/, "") || null;
+  return req.remoteAddress ? normalizeIp(req.remoteAddress) : null;
 }
 
 function firstOf(h: Record<string, string>, names: string[]): string | null {

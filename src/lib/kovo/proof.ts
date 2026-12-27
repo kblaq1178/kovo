@@ -9,7 +9,7 @@
  */
 import type { IdentityWallet } from "./crypto/identity";
 import { killSwitchFlows, runComparison, type ComparisonRow, type FlowRun, type FlowUrls } from "./flows";
-import { SCRUBBED_HEADERS } from "./scrub";
+import { SCRUBBED_HEADERS, isLoopbackAddress, normalizeIp } from "./scrub";
 import { prepareCompliantFunding, type SimulatedFundingReceipt } from "../../privacy/privacy-pools";
 import {
   runFailClosedKillSwitch,
@@ -91,6 +91,7 @@ export interface ProofReport {
       requestsThroughProxy: number;
       localDnsQueries: number;
       directEgressAttempts: number;
+      directDnsRetries: number;
       scrubbedHeaders: string[];
     };
     dnsCheck: {
@@ -100,8 +101,16 @@ export interface ProofReport {
     };
   };
   part2_sourceIp: {
+    /** The direct IP baseline (masked in saved live reports). */
     directIp: string | null;
+    /** Every address measured directly, across all samples (masked in saved live reports). */
+    directIps: string[];
+    /** Every exit address measured through the transport, IPv4 and IPv6, across all samples. */
     exitIps: string[];
+    exitIpsV4: string[];
+    exitIpsV6: string[];
+    /** Every address the seller and trade endpoint saw in Kovo mode, and whether it is a measured exit. */
+    kovoAddressesSeen: { where: "seller" | "trade endpoint"; run: number; ip: string; verifiedExit: boolean }[];
     differ: boolean | null;
     ipIsolationClaimed: boolean;
     transportLabel: string;
@@ -180,6 +189,8 @@ export interface ProofInput {
   fundingReceipt?: SimulatedFundingReceipt | null;
   /** True if the run used mock chain data (declared, or detected from x-kovo-mock-chain responses). */
   mockChainData?: boolean;
+  /** DNS-failure retries made in the direct comparison (recorded; never in Kovo mode). */
+  directDnsRetries?: number;
 }
 
 const hostOf = (u: string) => new URL(u).host;
@@ -240,16 +251,46 @@ export function buildProofReport(input: ProofInput): ProofReport {
       ? `Kovo made 0 local DNS lookups for destinations; hostnames were sent to the proxy (socks5h).${connects ? ` Proxy CONNECT log: ${connects.domain} by hostname, ${connects.ipv4 + connects.ipv6} by IP literal (no DNS needed).` : ""}`
       : `FAIL: ${input.localDnsQueries} local DNS lookups were attempted (and refused).`;
 
-  // Part 2
-  const exitIps = [...new Set(FLOW_NAMES.map((f) => kovo.outcomes[f].egressIp).filter((x): x is string => !!x))];
+  // Part 2: every sample counts, IPv4 and IPv6.
+  const runs = input.comparisons;
+  const kovoRuns = runs.map((c) => c.kovo);
+  const directRuns = runs.map((c) => c.direct);
+  const uniq = (xs: (string | null | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x).map(normalizeIp))];
+  const exitIpsV4 = uniq(kovoRuns.flatMap((r) => FLOW_NAMES.map((f) => r.outcomes[f].egressIp)));
+  const exitIpsV6 = uniq(kovoRuns.flatMap((r) => FLOW_NAMES.map((f) => r.outcomes[f].egressIpV6)));
+  const exitIps = [...exitIpsV4, ...exitIpsV6];
+  const directIps = uniq([
+    input.directIpBaseline,
+    st.directIp,
+    ...directRuns.flatMap((r) => FLOW_NAMES.flatMap((f) => [r.outcomes[f].egressIp, r.outcomes[f].egressIpV6])),
+    ...directRuns.map((r) => r.outcomes["paid-data"].data?.sellerObserved?.callerIp),
+    ...directRuns.map((r) => r.outcomes.swap.data?.submission.observed?.callerIp),
+  ]);
   const directIp = input.directIpBaseline ?? st.directIp ?? direct.outcomes["paid-data"].egressIp;
-  const allKovoDone = FLOW_NAMES.every((f) => kovo.outcomes[f].ok);
-  const differ = directIp && exitIps.length ? exitIps.every((ip) => ip !== directIp) : null;
-  // Claimed only for proven live Nym, with every flow's exit IP measured and different from the direct IP.
+  const kovoAddressesSeen = kovoRuns.flatMap((r, i) =>
+    ([
+      ["seller", r.outcomes["paid-data"].data?.sellerObserved?.callerIp],
+      ["trade endpoint", r.outcomes.swap.data?.submission.observed?.callerIp],
+    ] as const)
+      .filter(([, ip]) => !!ip)
+      .map(([where, ip]) => ({ where, run: i + 1, ip: normalizeIp(ip!), verifiedExit: exitIps.includes(normalizeIp(ip!)) })),
+  );
+  const leakedToServices = kovoAddressesSeen.filter((a) => directIps.includes(a.ip) && !isLoopbackAddress(a.ip));
+  const unverifiedSeen = kovoAddressesSeen.filter((a) => !a.verifiedExit && !isLoopbackAddress(a.ip));
+  const allExitsMeasured = kovoRuns.every((r) => FLOW_NAMES.every((f) => !!r.outcomes[f].egressIp));
+  const differ = directIps.length && exitIps.length ? exitIps.every((ip) => !directIps.includes(ip)) : null;
+  // Claimed only for proven live Nym: every flow in every sample measured an exit, no exit equals any
+  // direct address (IPv4 or IPv6), and every address the services saw is a measured Nym exit.
   const ipIsolationClaimed =
-    liveNym && st.claimsNymExit && differ === true && FLOW_NAMES.every((f) => !!kovo.outcomes[f].egressIp && kovo.outcomes[f].egressIp !== directIp);
+    liveNym && st.claimsNymExit && differ === true && allExitsMeasured && leakedToServices.length === 0 && unverifiedSeen.length === 0;
+  const runsOk = (sideRuns: FlowRun[]) => sideRuns.map((r) => FLOW_NAMES.every((f) => r.outcomes[f].ok));
+  const allKovoDone = runsOk(kovoRuns).every(Boolean);
+  const completionDetail = (sideRuns: FlowRun[]) => {
+    const failures = sideRuns.flatMap((r, i) => FLOW_NAMES.filter((f) => !r.outcomes[f].ok).map((f) => `run ${i + 1} ${f}: ${r.outcomes[f].error ?? (r.outcomes[f].data as { failure?: string } | null)?.failure ?? "failed"}`));
+    return `${runsOk(sideRuns).filter(Boolean).length}/${sideRuns.length} runs completed all three flows${failures.length ? `; ${failures.join("; ")}` : ""}`;
+  };
   const honesty = ipIsolationClaimed
-    ? `Live Nym Mixnet: every flow left through a Nym exit (${exitIps.join(", ")}); the services did not see the operator's IP (${directIp}).`
+    ? `Live Nym Mixnet: in all ${runs.length} runs every flow left through a Nym exit (${exitIps.join(", ")}); every address the seller and trade endpoint saw was one of these measured exits; none matched the operator's own addresses (${directIps.join(", ")}).`
     : st.state === "harness"
       ? "Local Mixnet Proxy Harness: this run did NOT hide the IP address. The harness is a local test hop, not Nym, so the exit IP equals the direct IP. No Nym exit IP is claimed. The wallet and payment protections shown here are real."
       : liveNym
@@ -299,15 +340,20 @@ export function buildProofReport(input: ProofInput): ProofReport {
     };
   };
 
-  // Part 3
+  // Part 3: what the seller and trade endpoint received, in every Kovo run.
   const kPaid = kovo.outcomes["paid-data"].data;
-  const seen = kPaid?.sellerObserved ?? null;
-  const subSeen = kovo.outcomes.swap.data?.submission.observed ?? null;
+  const sellerSeen = kovoRuns.map((r) => r.outcomes["paid-data"].data?.sellerObserved ?? null);
+  const subSeenAll = kovoRuns.map((r) => r.outcomes.swap.data?.submission.observed ?? null);
+  const everyRun = <T,>(obs: (T | null)[], ok: (o: T) => boolean, describe: (o: T) => string, missing: string): Pick<Check, "pass" | "detail"> => {
+    if (obs.every((o) => o === null)) return { pass: null, detail: missing };
+    const bad = obs.map((o, i) => (o === null ? `run ${i + 1}: not observed` : ok(o) ? null : `run ${i + 1}: ${describe(o)}`)).filter(Boolean);
+    return { pass: bad.length === 0, detail: bad.length ? bad.join("; ") : `all ${obs.length} runs: ${describe(obs.find((o) => o !== null)!)}` };
+  };
   const metadataLeakCheck: Check[] = [
-    { name: "Seller received no resource_url, description, or reason", pass: seen ? !seen.resourceUrl && !seen.description && !seen.reason : null, detail: seen ? `resource_url: ${v(seen.resourceUrl)}; description: ${v(seen.description)}; reason: ${v(seen.reason)}` : "paid-data flow did not complete" },
-    { name: "Seller received no identifying headers", pass: seen ? Object.keys(seen.identifyingHeaders).length === 0 : null, detail: seen ? Object.keys(seen.identifyingHeaders).join(", ") || "none" : "paid-data flow did not complete" },
-    { name: "Payment authorization carried only scheme, payer, signature, nonce, expiry, mac", pass: seen ? seen.authorizationFields.join(",") === "scheme,payer,signature,nonce,expiry,mac" && !seen.embeddedChallenge : null, detail: seen ? seen.authorizationFields.join(", ") : "paid-data flow did not complete" },
-    { name: "Trade submission endpoint received no identifying headers", pass: subSeen ? Object.keys(subSeen.identifyingHeaders).length === 0 : null, detail: subSeen ? Object.keys(subSeen.identifyingHeaders).join(", ") || "none" : "not reported by this endpoint" },
+    { name: "Seller received no resource_url, description, or reason", ...everyRun(sellerSeen, (o) => !o.resourceUrl && !o.description && !o.reason, (o) => `resource_url: ${v(o.resourceUrl)}; description: ${v(o.description)}; reason: ${v(o.reason)}`, "paid-data flow did not complete") },
+    { name: "Seller received no identifying headers", ...everyRun(sellerSeen, (o) => Object.keys(o.identifyingHeaders).length === 0, (o) => Object.keys(o.identifyingHeaders).join(", ") || "none", "paid-data flow did not complete") },
+    { name: "Payment authorization carried only scheme, payer, signature, nonce, expiry, mac", ...everyRun(sellerSeen, (o) => o.authorizationFields.join(",") === "scheme,payer,signature,nonce,expiry,mac" && !o.embeddedChallenge, (o) => o.authorizationFields.join(", "), "paid-data flow did not complete") },
+    { name: "Trade submission endpoint received no identifying headers", ...everyRun(subSeenAll, (o) => Object.keys(o.identifyingHeaders).length === 0, (o) => Object.keys(o.identifyingHeaders).join(", ") || "none", "not reported by this endpoint") },
   ];
   const dnsLeakCheck: Check = { name: "No local DNS lookups in Kovo mode", pass: input.localDnsQueries === 0, detail: dnsVerdict };
   const directEgressCheck: Check = {
@@ -351,13 +397,38 @@ export function buildProofReport(input: ProofInput): ProofReport {
   ];
 
   const summary: Check[] = [
-    { name: "Three flows completed With Kovo", pass: allKovoDone, detail: FLOW_NAMES.map((f) => `${f}: ${kovo.outcomes[f].ok ? "ok" : kovo.outcomes[f].error ?? "failed"}`).join("; ") },
-    { name: "Three flows completed Without Kovo", pass: FLOW_NAMES.every((f) => direct.outcomes[f].ok), detail: FLOW_NAMES.map((f) => `${f}: ${direct.outcomes[f].ok ? "ok" : direct.outcomes[f].error ?? "failed"}`).join("; ") },
-    { name: "Spending wallet differs from the public identity", pass: kovo.walletUsed !== identityAddr && kPayer !== null && !eq(kPayer) && kSwapSigner !== null && !eq(kSwapSigner), detail: `identity ${identityAddr}; Kovo wallet ${kovo.walletUsed}` },
+    { name: "Three flows completed With Kovo", pass: allKovoDone, detail: completionDetail(kovoRuns) },
+    { name: "Three flows completed Without Kovo", pass: runsOk(directRuns).every(Boolean), detail: `${completionDetail(directRuns)}${input.directDnsRetries ? `; ${input.directDnsRetries} DNS retries in the direct comparison` : ""}` },
+    (() => {
+      // Per run: the wallet must not be the identity, and it must be the one that paid and signed.
+      const problems = kovoRuns.flatMap((r, i) => {
+        const payer = r.outcomes["paid-data"].data?.receipt?.payer ?? null;
+        const signer = r.outcomes.swap.data?.signedTx.recoveredSigner ?? null;
+        const p: string[] = [];
+        if (r.walletUsed === identityAddr) p.push(`run ${i + 1}: the spending wallet is the identity`);
+        if (!payer) p.push(`run ${i + 1}: no payment receipt (paid-data flow did not complete)`);
+        else if (payer !== r.walletUsed) p.push(`run ${i + 1}: paid by ${payer}, not the spending wallet`);
+        if (!signer) p.push(`run ${i + 1}: no signed trade (trade flow did not complete)`);
+        else if (signer !== r.walletUsed) p.push(`run ${i + 1}: trade signed by ${signer}, not the spending wallet`);
+        return p;
+      });
+      return {
+        name: "Spending wallet differs from the public identity",
+        pass: problems.length === 0,
+        detail: problems.length ? problems.join("; ") : `identity ${identityAddr}; all ${kovoRuns.length} runs paid and signed by their own new wallet (first: ${kovo.walletUsed})`,
+      };
+    })(),
     { name: "Payment details removed", pass: metadataLeakCheck.every((c) => c.pass !== false) && metadataLeakCheck.slice(0, 3).every((c) => c.pass === true), detail: "see Part 3" },
     { name: "Lost-connection test", pass: input.killSwitch.passed, detail: input.killSwitch.summary },
     { name: "No direct requests or local DNS lookups in Kovo mode", pass: directEgressCheck.pass && dnsLeakCheck.pass, detail: `${directEgressCheck.detail}; ${input.localDnsQueries} local DNS lookups` },
-    { name: "IP address hidden (Live Nym only)", pass: ipIsolationClaimed ? true : null, detail: ipIsolationClaimed ? `exit ${exitIps.join(", ")} vs direct ${directIp}` : "not claimed for this run" },
+    {
+      name: "Every address the services saw in Kovo mode is a measured Nym exit",
+      pass: liveNym ? unverifiedSeen.length === 0 && leakedToServices.length === 0 : null,
+      detail: liveNym
+        ? `${kovoAddressesSeen.length} addresses seen; ${kovoAddressesSeen.length - unverifiedSeen.length} verified; ${unverifiedSeen.length} not verified; ${leakedToServices.length} matched the operator's own addresses`
+        : "applies to live Nym runs only",
+    },
+    { name: "IP address hidden (Live Nym only)", pass: ipIsolationClaimed ? true : null, detail: ipIsolationClaimed ? `exits ${exitIps.join(", ")} vs direct ${directIps.join(", ")}` : "not claimed for this run" },
   ];
 
   const mock = input.mockChainData === true;
@@ -387,13 +458,18 @@ export function buildProofReport(input: ProofInput): ProofReport {
         requestsThroughProxy: proxied,
         localDnsQueries: input.localDnsQueries,
         directEgressAttempts: input.directEgressAttempts,
+        directDnsRetries: input.directDnsRetries ?? 0,
         scrubbedHeaders: [...SCRUBBED_HEADERS],
       },
       dnsCheck: { localDnsQueries: input.localDnsQueries, proxyConnects: connects, verdict: dnsVerdict },
     },
     part2_sourceIp: {
       directIp,
+      directIps,
       exitIps,
+      exitIpsV4,
+      exitIpsV6,
+      kovoAddressesSeen,
       differ,
       ipIsolationClaimed,
       transportLabel: st.label,
@@ -465,5 +541,6 @@ export async function runProofHarness(o: RunProofOptions): Promise<ProofReport> 
     samplesRequested: n,
     fundingReceipt,
     mockChainData: o.mockChainData === true || o.direct.ledger.mockChainResponses > 0 || o.kovo.ledger.mockChainResponses > 0,
+    directDnsRetries: o.direct.ledger.directDnsRetries,
   });
 }

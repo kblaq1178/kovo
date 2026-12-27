@@ -25,6 +25,7 @@ import {
   type FlowUrls,
 } from "../lib/kovo/flows";
 import { runPaidDataFlow } from "../lib/kovo/paid-data";
+import { preflight as runPreflight, type PreflightResult } from "../lib/kovo/preflight";
 import { runProofHarness as runProof, type ProofReport } from "../lib/kovo/proof";
 import { writeProofReport } from "../lib/kovo/proof-render";
 import { rpcCall } from "../lib/kovo/rpc";
@@ -32,6 +33,7 @@ import { outboundHeaders } from "../lib/kovo/scrub";
 import { createSession, publicSession, type KovoMode, type KovoSession } from "../lib/kovo/session";
 import type { SwapParams } from "../lib/kovo/swap";
 import {
+  EgressLedger,
   KovoTransport,
   LocalMixnetHarness,
   resolveTransport,
@@ -93,6 +95,8 @@ export interface KovoClient {
   identityCheck(): ReturnType<typeof runIdentityCheck>;
   runComparison(): ReturnType<typeof runComparison>;
   runFailClosedKillSwitch(): ReturnType<typeof runKillSwitch>;
+  /** Checks every destination once directly and once through Kovo, before a long run. */
+  preflight(): Promise<PreflightResult>;
   runProofHarness(opts?: { samples?: number; onProgress?: (m: string) => void; collectSecrets?: Uint8Array[] }): Promise<ProofReport>;
   prepareCompliantFunding(): ReturnType<typeof simulateFunding>;
   /** URLs the flows use (after the local demo starts, if it does). */
@@ -234,6 +238,15 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
 
     async runFailClosedKillSwitch() {
       return runKillSwitch(killSwitchFlows(await urls()), { ipEchoUrl: baseUrls.ipEchoUrl });
+    },
+
+    async preflight() {
+      const k = await resolveKovo();
+      return runPreflight({
+        urls: await urls(),
+        direct: new KovoTransport({ mode: "direct", status: {} as TransportStatus, ledger: new EgressLedger() }),
+        kovo: new KovoTransport({ mode: "kovo", status: k.status, ledger: new EgressLedger() }),
+      });
     },
 
     async runProofHarness(opts = {}) {

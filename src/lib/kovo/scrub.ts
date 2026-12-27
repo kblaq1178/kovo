@@ -78,6 +78,22 @@ export function outboundHeaders(
   return scrubHeaders(all);
 }
 
+/**
+ * One canonical text form per address, so the same IPv6 address written two ways compares equal:
+ * IPv4-mapped IPv6 becomes IPv4; IPv6 is lower-case and compressed (RFC 5952 via the URL parser).
+ */
+export function normalizeIp(ip: string): string {
+  const t = ip.trim().replace(/^\[|\]$/g, "");
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(t);
+  if (mapped) return mapped[1]!;
+  if (!t.includes(":")) return t;
+  try {
+    return new URL(`http://[${t}]/`).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return t.toLowerCase();
+  }
+}
+
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.|localhost$)/;
 export function isLoopbackAddress(ip: string): boolean {
   return LOOPBACK.test(ip.trim());

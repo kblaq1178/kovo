@@ -34,6 +34,8 @@ export interface FlowUrls {
   testnetRpcUrl: string;
   bep322Url: string;
   ipEchoUrl: string;
+  /** IPv6-only echo; when set, every flow also measures its IPv6 egress address. */
+  ipEchoV6Url?: string;
 }
 
 export interface RpcFlowResult {
@@ -103,6 +105,9 @@ export interface FlowOutcome<T = unknown> {
   durationMs: number;
   egressIp: string | null;
   egressIpError: string | null;
+  /** IPv6 egress, when an IPv6 echo is configured and the route has IPv6. */
+  egressIpV6: string | null;
+  egressIpV6Error: string | null;
   data: T | null;
 }
 
@@ -138,6 +143,8 @@ async function runOne<T extends { ok: boolean }>(
     durationMs: 0,
     egressIp: null,
     egressIpError: null,
+    egressIpV6: null,
+    egressIpV6Error: null,
     data: null,
   };
   try {
@@ -154,6 +161,13 @@ async function runOne<T extends { ok: boolean }>(
       out.egressIp = await c.transport.guard(() => measureEgressIp(c.transport, c.urls.ipEchoUrl, flow));
     } catch (e) {
       out.egressIpError = (e as Error).message;
+    }
+    if (c.urls.ipEchoV6Url) {
+      try {
+        out.egressIpV6 = await c.transport.guard(() => measureEgressIp(c.transport, c.urls.ipEchoV6Url!, flow));
+      } catch (e) {
+        out.egressIpV6Error = (e as Error).message; // no IPv6 on this route: recorded, not an error
+      }
     }
   }
   return out;
@@ -216,6 +230,9 @@ export function compareRuns(direct: FlowRun, kovo: FlowRun): ComparisonRow[] {
   ];
   for (const f of ["paid-data", "rpc", "swap"] as const) {
     rows.push({ detail: `Egress IP (${f})`, withoutKovo: show(direct.outcomes[f].egressIp), withKovo: show(kovo.outcomes[f].egressIp) });
+    if (direct.outcomes[f].egressIpV6 || kovo.outcomes[f].egressIpV6) {
+      rows.push({ detail: `Egress IPv6 (${f})`, withoutKovo: direct.outcomes[f].egressIpV6 ?? "none", withKovo: kovo.outcomes[f].egressIpV6 ?? "none" });
+    }
   }
   return rows.map((r) => ({ ...r, changed: r.withoutKovo !== r.withKovo }));
 }
@@ -314,6 +331,7 @@ export function flowUrlsFromConfig(c: {
   bscRpcUrl: string;
   bscTestnetRpcUrl: string;
   ipEchoUrl: string;
+  ipEchoV6Url?: string;
 }): FlowUrls {
   const base = (c.publicBaseUrl ?? c.baseUrl).replace(/\/+$/, "");
   return {
@@ -322,5 +340,6 @@ export function flowUrlsFromConfig(c: {
     rpcUrl: c.bscRpcUrl,
     testnetRpcUrl: c.bscTestnetRpcUrl,
     ipEchoUrl: c.ipEchoUrl,
+    ...(c.ipEchoV6Url ? { ipEchoV6Url: c.ipEchoV6Url } : {}),
   };
 }

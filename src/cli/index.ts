@@ -17,7 +17,8 @@ import { loadDotEnv } from "../lib/kovo/dotenv";
 import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity";
 import { isLoopbackAddress } from "../lib/kovo/scrub";
 import { createSession, publicSession, revealSpendingKey } from "../lib/kovo/session";
-import { listIps, writeProofReport } from "../lib/kovo/proof-render";
+import path from "node:path";
+import { ipPrefix, jsonPathsOf, prepareProofReport, redactIps, savePreparedReport, type PreparedReport } from "../lib/kovo/proof-render";
 import { resolveTransportFromConfig, KovoFailClosedError } from "../lib/kovo/transport/index";
 import { createKovoClient } from "../sdk/index";
 import { DEFAULT_PROXY_PORT, startLocalProxy } from "../proxy/server";
@@ -177,34 +178,63 @@ async function proof(a: Args): Promise<number> {
         return 1;
       }
     }
+    // Preflight: every destination, directly and through Kovo, before the long run.
+    out("Preflight: checking every destination directly and through Kovo...");
+    const pf = await client.preflight();
+    for (const c of pf.checks) out(`  ${c.ok ? "ok  " : c.required ? "FAIL" : "n/a "}  ${c.route === "kovo" ? "through Kovo" : "direct      "}  ${c.name}: ${c.detail}`);
+    if (pf.directDnsRetries) out(`  Direct DNS retries during preflight: ${pf.directDnsRetries} (recorded; never in Kovo mode)`);
+    if (!pf.ok) {
+      const kovoTestnet = pf.checks.find((c) => c.route === "kovo" && c.name === "BSC testnet RPC" && !c.ok);
+      err("Preflight failed, so the long run was not started and nothing was written.");
+      if (kovoTestnet) err("The testnet RPC is not reachable through Kovo (the exit may not allow its port). Rerun with a port-443 testnet endpoint: BSC_TESTNET_RPC_URL, or -TestnetRpcUrl in live-nym-run.ps1.");
+      return 1;
+    }
+
     const secrets: Uint8Array[] = [];
     const report = await client.runProofHarness({ samples, onProgress: (m) => out(m), collectSecrets: secrets });
+    const p2 = report.part2_sourceIp;
+    // Mask every one of the operator's own addresses (IPv4 and IPv6, every sample), never an exit.
     const redact = a.flags.has("--redact-direct-ip")
-      ? [report.part2_sourceIp.directIp, ...report.part1_outboundFlows.flows.map((f) => f.directEchoIp), report.part2_sourceIp.evidence.paidData.direct?.sellerCallerIp ?? null]
-          .filter((x): x is string => !!x && !(report.part2_sourceIp.exitIps as string[]).includes(x))
+      ? p2.directIps.filter((ip) => !p2.exitIps.includes(ip) && !isLoopbackAddress(ip))
       : [];
-    const written = writeProofReport(report, { outDir: a.values.get("--out"), secrets, redactIps: redact });
-    if (a.flags.has("--redact-direct-ip")) {
-      const fs = await import("node:fs");
-      const saved = fs.readFileSync(written.markdownPath, "utf8") + fs.readFileSync(written.jsonPath, "utf8");
-      const exits = new Set(report.part2_sourceIp.exitIps);
-      const left = listIps(saved);
-      const unexpected = left.filter((ip) => !exits.has(ip) && !isLoopbackAddress(ip));
-      out(`Masked the operator's own IP address everywhere in both files (${new Set(redact).size} address${new Set(redact).size === 1 ? "" : "es"}).`);
-      out(`IP addresses left in the report: ${left.length ? left.map((ip) => `${ip}${exits.has(ip) ? " (Nym exit)" : isLoopbackAddress(ip) ? " (loopback)" : " (UNEXPECTED)"}`).join(", ") : "none"}`);
-      if (unexpected.length) {
-        err(`Stopping: unexpected IP address(es) in the saved report: ${unexpected.join(", ")}. Do not commit these files.`);
-        return 2;
-      }
+    const show = (text: string) => redactIps(text, redact);
+
+    let prepared: PreparedReport;
+    try {
+      prepared = prepareProofReport(report, { outDir: a.values.get("--out"), secrets, redactIps: redact });
+    } catch (e) {
+      err(`Not accepted: ${(e as Error).message}. Nothing was written.`);
+      return 2;
     }
+
+    // The check summary always prints, with the operator's own addresses masked.
     out("");
-    for (const c of report.summary) out(`${c.pass === null ? "n/a " : c.pass ? "pass" : "FAIL"}  ${c.name}`);
+    for (const c of report.summary) out(show(`${c.pass === null ? "n/a " : c.pass ? "pass" : "FAIL"}  ${c.name}`));
     out("");
     if (report.chainData.mockData) out("MOCK CHAIN DATA: this report is labelled as mock and is not a live result.");
-    out(report.honesty);
+    out(show(report.honesty));
+    if (redact.length) {
+      const v6 = redact.filter((ip) => ip.includes(":")).length;
+      out(`Masked the operator's own addresses everywhere in both files (${redact.length - v6} IPv4, ${v6} IPv6).`);
+    }
+    const exits = new Set(p2.exitIps);
+    out(`IP addresses left in the report: ${prepared.ipsLeft.length ? prepared.ipsLeft.map((ip) => (exits.has(ip) ? `${ip} (measured exit)` : isLoopbackAddress(ip) ? `${ip} (loopback)` : `${ipPrefix(ip)} (NOT VERIFIED)`)).join(", ") : "none"}`);
+
+    const failed = report.summary.filter((c) => c.pass === false);
+    if (prepared.unexpectedIps.length || failed.length) {
+      for (const ip of prepared.unexpectedIps) {
+        err(`Not verified: an address in ${ipPrefix(ip)} appears at ${jsonPathsOf(prepared.json, ip).join(", ")}; it was not measured as an exit through Kovo.`);
+      }
+      for (const c of failed) err(show(`Failed check: ${c.name}: ${c.detail}`));
+      const kept = savePreparedReport(prepared, path.resolve("reports", "tmp", "rejected"));
+      err(`Not accepted: nothing was written to ${prepared.dir}.`);
+      err(`A rejected copy, for inspection only, is in ${path.dirname(kept.markdownPath)} (ignored by git). Do not commit it.`);
+      return 2;
+    }
+    const written = savePreparedReport(prepared);
     out(`Markdown: ${written.markdownPath}`);
     out(`JSON:     ${written.jsonPath}`);
-    return report.summary.some((c) => c.pass === false) ? 2 : 0;
+    return 0;
   } finally {
     await client.close();
   }

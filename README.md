@@ -87,11 +87,11 @@ Kovo never changes route on its own. With `KOVO_TRANSPORT=nym` (the default), if
 `npm run proof` (or the website's "Generate the report") writes the Nym track's four-part report as Markdown and JSON:
 
 1. **Outbound flows: mixnet or clearnet**, with every clearnet exception and its reason, the coverage table and the DNS check.
-2. **Source IP with and without the mixnet.** IP isolation is claimed only for proven live Nym, with every flow's exit IP different from the direct IP.
+2. **Source IP with and without the mixnet,** over IPv4 and IPv6, in every sample. IP isolation is claimed only for proven live Nym, when every exit differs from every direct address and every address the services saw is a measured Nym exit.
 3. **Routing bypass prevention:** the lost-connection test (Kovo pointed at a closed SOCKS5 port, all three flows refused, zero direct fallbacks), plus DNS and payment-detail leak checks.
 4. **Latency for three flows:** min, median, p95 and max per flow, with and without Kovo.
 
-Live Nym reports go to `reports/live-nym/`; harness reports go to `reports/harness/` (not committed). A report that used mock chain data is labelled as mock and can never be saved as a live Nym report.
+Before the long run, a preflight checks every destination directly and through Kovo. Completion checks cover every sample. Live Nym reports go to `reports/live-nym/`; harness reports go to `reports/harness/` (not committed); a report that fails any check goes only to the ignored `reports/tmp/rejected/`. A report that used mock chain data is labelled as mock and can never be saved as a live Nym report.
 
 **Live numbers:** pending the live Nym run (Milestone 8). The lost-connection result in every run so far: **3/3 refused · 0 direct fallbacks**.
 

@@ -16,6 +16,7 @@ import { LocalMixnetHarness } from "./harness";
 import { rawRequest, type HttpRequestInit, type HttpResponse } from "./http";
 import { probeSocks5 } from "./probe";
 import { parseSocks5hUrl } from "./socks-url";
+import { normalizeIp } from "../scrub";
 
 export type FlowName = "paid-data" | "rpc" | "swap";
 export type TransportSelection = "nym" | "harness";
@@ -59,6 +60,8 @@ export interface EgressRecord {
   status?: number;
   durationMs?: number;
   error?: string;
+  /** Direct requests only: how many times a failed name lookup was retried. */
+  dnsRetries?: number;
 }
 
 /** Counts every request and every attempted leak. The two leak counters must stay at 0. */
@@ -69,7 +72,12 @@ export class EgressLedger {
   refused = 0;
   /** JSON-RPC responses that identified themselves as mock chain data (x-kovo-mock-chain). */
   mockChainResponses = 0;
+  /** DNS-failure retries in the direct comparison (never in Kovo mode). */
+  directDnsRetries = 0;
 }
+
+/** At most this many retries per direct request, and only when the name lookup failed. */
+export const DIRECT_DNS_RETRIES = 2;
 
 interface EgressScope {
   mode: "kovo";
@@ -104,7 +112,21 @@ async function directRequest(
   };
   ledger.records.push(rec);
   try {
-    const res = await rawRequest(url, init, {});
+    // Direct comparison only: a limited, recorded retry when the name lookup itself fails
+    // (ENOTFOUND / EAI_AGAIN). Kovo-mode requests never come through here.
+    let res: HttpResponse | undefined;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await rawRequest(url, init, {});
+        break;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if ((code !== "ENOTFOUND" && code !== "EAI_AGAIN") || attempt >= DIRECT_DNS_RETRIES) throw e;
+        rec.dnsRetries = (rec.dnsRetries ?? 0) + 1;
+        ledger.directDnsRetries += 1;
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      }
+    }
     rec.ok = true;
     rec.status = res.status;
     rec.durationMs = res.durationMs;
@@ -228,11 +250,11 @@ export function parseEchoIp(body: string): string {
   try {
     const j = JSON.parse(t) as { ip?: unknown; origin?: unknown };
     const v = j.ip ?? j.origin;
-    if (typeof v === "string" && v) return v.split(",")[0]!.trim();
+    if (typeof v === "string" && v) return normalizeIp(v.split(",")[0]!.trim());
   } catch {
     /* plain text */
   }
-  if (/^[0-9a-fA-F:.]+$/.test(t)) return t;
+  if (/^[0-9a-fA-F:.]+$/.test(t)) return normalizeIp(t);
   throw new Error(`Echo service returned no IP: ${t.slice(0, 80)}`);
 }
 

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { bytesToHex } from "@noble/hashes/utils";
-import { isLoopbackAddress } from "./scrub";
+import { isLoopbackAddress, normalizeIp } from "./scrub";
 import type { Check, LatencyStats, ProofReport } from "./proof";
 
 const esc = (s: unknown) => String(s ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
@@ -61,6 +61,7 @@ export function renderProofMarkdown(r: ProofReport): string {
     ["Kovo-mode requests through the proxy", p1.coverage.requestsThroughProxy],
     ["Local DNS queries for destinations", p1.coverage.localDnsQueries],
     ["Direct requests attempted in Kovo mode", p1.coverage.directEgressAttempts],
+    ["DNS retries in the direct comparison (at most 2 per request; never in Kovo mode)", p1.coverage.directDnsRetries ?? 0],
     ["Headers removed in Kovo mode", p1.coverage.scrubbedHeaders.join(", ")],
   ]));
   out.push("");
@@ -70,6 +71,22 @@ export function renderProofMarkdown(r: ProofReport): string {
   out.push(`## Part 2. Source IP with and without the mixnet`);
   out.push("");
   out.push(table(["Direct IP", "Exit IP through Kovo", "Different", "Transport"], [[p2.directIp ?? "unmeasured", p2.exitIps.join(", ") || "unmeasured", yes(p2.differ), p2.transportLabel]]));
+  out.push("");
+  out.push(table(["Measured across all runs", "IPv4", "IPv6"], [
+    ["Directly (the operator)", (p2.directIps ?? []).filter((x) => !x.includes(":")).join(", ") || "none", (p2.directIps ?? []).filter((x) => x.includes(":")).join(", ") || "none"],
+    ["Through Kovo (exits)", (p2.exitIpsV4 ?? []).join(", ") || "none", (p2.exitIpsV6 ?? []).join(", ") || "none"],
+  ]));
+  if (p2.kovoAddressesSeen?.length) {
+    out.push("");
+    out.push("Addresses the seller and trade endpoint saw in Kovo mode, checked against the exits measured through Kovo:");
+    out.push("");
+    const grouped = new Map<string, { where: Set<string>; runs: number[]; verified: boolean }>();
+    for (const a of p2.kovoAddressesSeen) {
+      const g = grouped.get(a.ip) ?? { where: new Set<string>(), runs: [], verified: a.verifiedExit };
+      g.where.add(a.where); g.runs.push(a.run); grouped.set(a.ip, g);
+    }
+    out.push(table(["Address", "Seen by", "Runs", "Measured Nym exit"], [...grouped].map(([ip, g]) => [ip, [...g.where].join(", "), [...new Set(g.runs)].join(", "), g.verified ? "yes" : "**NO**"])));
+  }
   out.push("");
   out.push(`**${p2.ipIsolationClaimed ? "IP isolation: proven for this run." : "IP isolation: not claimed for this run."}** ${p2.honesty}`);
   out.push("");
@@ -221,26 +238,75 @@ export function listIps(text: string): string[] {
   return [...new Set([...v4, ...v6])];
 }
 
-export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[]; redactIps?: string[] } = {}) {
+export interface PreparedReport {
+  kind: ReportKind;
+  dir: string;
+  fileName: string;
+  markdown: string;
+  json: string;
+  /** Every IP address left in the files after masking. */
+  ipsLeft: string[];
+  /** Addresses left that are neither measured exits nor loopback: the report must not be accepted. */
+  unexpectedIps: string[];
+}
+
+/**
+ * Renders and masks the report in memory and checks it, without writing anything.
+ * Allowed addresses: the exits measured through the transport, and loopback. Everything else
+ * left after masking is "unexpected" and the report must be rejected.
+ */
+export function prepareProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[]; redactIps?: string[] } = {}): PreparedReport {
   const kind = reportKind(r);
   // Runtime output folder (CLI only), not a bundled asset.
   const dir = path.resolve(/* turbopackIgnore: true */ opts.outDir ?? path.join(opts.reportsDir ?? "reports", kind));
   const parts = dir.split(/[\\/]+/);
   if (kind !== "live-nym" && parts.includes("live-nym")) throw new Error("Refusing to write a harness report into a live-nym folder.");
   if (kind === "live-nym" && parts.includes("harness")) throw new Error("Refusing to write a live Nym report into a harness folder.");
-  // Redaction happens after the comparison, so "Different: yes" stays true; only the
-  // operator's own address is masked in the saved files.
-  const md = redactIps(renderProofMarkdown(r), opts.redactIps ?? []);
+  // Masking happens after the comparison, so "Different: yes" stays true; only the operator's
+  // own addresses are replaced in the saved files.
+  const markdown = redactIps(renderProofMarkdown(r), opts.redactIps ?? []);
   const json = redactIps(reportToJson(r), opts.redactIps ?? []);
-  assertNoSecrets(md, opts.secrets ?? []);
+  assertNoSecrets(markdown, opts.secrets ?? []);
   assertNoSecrets(json, opts.secrets ?? []);
-  if (containsIp(md, opts.redactIps ?? []) || containsIp(json, opts.redactIps ?? [])) {
+  if (containsIp(markdown, opts.redactIps ?? []) || containsIp(json, opts.redactIps ?? [])) {
     throw new Error("Refusing to write the report: a masked IP address is still present");
   }
+  const allowed = new Set(r.part2_sourceIp.exitIps.map(normalizeIp));
+  const ipsLeft = listIps(markdown + "\n" + json).map(normalizeIp).filter((ip, i, a) => a.indexOf(ip) === i);
+  const unexpectedIps = ipsLeft.filter((ip) => !allowed.has(ip) && !isLoopbackAddress(ip));
+  return { kind, dir, fileName: `kovo-proof-${kind}-${r.generatedAt.replace(/[:.]/g, "-")}`, markdown, json, ipsLeft, unexpectedIps };
+}
+
+/** Writes a prepared report to its folder (or to another folder, e.g. for a rejected copy). */
+export function savePreparedReport(p: PreparedReport, dir = p.dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const stamp = r.generatedAt.replace(/[:.]/g, "-");
-  const base = path.join(/* turbopackIgnore: true */ dir, `kovo-proof-${kind}-${stamp}`);
-  fs.writeFileSync(`${base}.md`, md);
-  fs.writeFileSync(`${base}.json`, json);
-  return { kind, markdownPath: `${base}.md`, jsonPath: `${base}.json` };
+  const base = path.join(/* turbopackIgnore: true */ dir, p.fileName);
+  fs.writeFileSync(`${base}.md`, p.markdown);
+  fs.writeFileSync(`${base}.json`, p.json);
+  return { kind: p.kind, markdownPath: `${base}.md`, jsonPath: `${base}.json` };
+}
+
+/** Prepares, checks and writes. Throws (writing nothing) if any unexpected address is left. */
+export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[]; redactIps?: string[] } = {}) {
+  const p = prepareProofReport(r, opts);
+  if (p.unexpectedIps.length) throw new Error(`Refusing to write the report: ${p.unexpectedIps.length} IP address(es) are not measured exits`);
+  return savePreparedReport(p);
+}
+
+/** Where an address appears in the report JSON, e.g. "part2_sourceIp.evidence.paidData.kovo.sellerCallerIp". */
+export function jsonPathsOf(json: string, ip: string): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, p: string) => {
+    if (typeof v === "string") { if (containsIp(v, [ip])) out.push(p); return; }
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${p}.${i}`));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, p ? `${p}.${k}` : k);
+  };
+  walk(JSON.parse(json), "");
+  return out;
+}
+
+/** A network prefix only (IPv4 /16, IPv6 /32), so an unverified address can be discussed without printing it. */
+export function ipPrefix(ip: string): string {
+  if (ip.includes(":")) return `${ip.split(":").slice(0, 2).join(":")}::/32 (IPv6)`;
+  return `${ip.split(".").slice(0, 2).join(".")}.0.0/16 (IPv4)`;
 }

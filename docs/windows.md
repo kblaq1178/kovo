@@ -69,22 +69,43 @@ Open **Ubuntu** from the Start menu once to create your Linux user.
 
 ### 2. Install the Nym client inside WSL2 (once)
 
-In the **Ubuntu** window (these are Linux commands, run one per line):
+From PowerShell (no Ubuntu window needed), one command per line. If you have several Linux
+distributions, add `-d Ubuntu` after `wsl` in each command.
 
-```bash
-curl -L -o nym-socks5-client https://github.com/nymtech/nym/releases/download/nym-binaries-v2026.24-kyoto/nym-socks5-client
-```
-```bash
-chmod +x nym-socks5-client
-```
-```bash
-sudo mv nym-socks5-client /usr/local/bin/
-```
-```bash
-nym-socks5-client --no-banner --version
+Download the official binary into WSL2:
+
+```powershell
+wsl -e curl -fL -o /tmp/nym-socks5-client https://github.com/nymtech/nym/releases/download/nym-binaries-v2026.24-kyoto/nym-socks5-client
 ```
 
-The last command must show `Build Version: 1.1.91`.
+Install it on the PATH with the right permissions (runs as root inside WSL2, so no `sudo`
+password prompt):
+
+```powershell
+wsl -u root -e install -m 755 /tmp/nym-socks5-client /usr/local/bin/nym-socks5-client
+```
+
+Check the version. It must show `Build Version: 1.1.91`:
+
+```powershell
+wsl -e nym-socks5-client --no-banner --version
+```
+
+The same steps inside an **Ubuntu** window, if you prefer: `curl -fL -o nym-socks5-client <URL>`,
+then `sudo install -m 755 nym-socks5-client /usr/local/bin/`.
+
+### Line endings
+
+The repository's `.gitattributes` keeps shell scripts (`*.sh`) in LF line endings on Windows, which
+bash in WSL2 needs. If a checkout made before that file existed fails with
+`set: pipefail: invalid option name`, restore the script with LF endings:
+
+```powershell
+Remove-Item scripts\start-nym.sh
+```
+```powershell
+git checkout -- scripts/start-nym.sh
+```
 
 ### 3. Start it from PowerShell
 

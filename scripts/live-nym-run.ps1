@@ -27,9 +27,10 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
+# Before the proof starts: nothing has been sent through Kovo and nothing has been written.
 function Stop-Run([string]$Message) {
   Write-Host $Message -ForegroundColor Red
-  Write-Host "Nothing was saved. Fix the problem and run this script again."
+  Write-Host "The live run was not started and no report was written. Fix the problem and run this script again."
   exit 1
 }
 
@@ -83,9 +84,19 @@ Write-Host ""
 $answer = Read-Host "Live Nym is proven. Start the live run now ($Samples runs per mode, several minutes)? Type yes to continue"
 if ($answer -ne "yes") { Write-Host "Cancelled. Nothing was sent."; exit 0 }
 
-# 4. The proof: three flows without and with Kovo, the lost-connection test, the four-part report.
+# 4. The proof: a preflight of every destination, then three flows without and with Kovo in every
+#    sample, the lost-connection test, and the four-part report.
 & npm run proof --silent -- --samples $Samples --redact-direct-ip
-if ($LASTEXITCODE -ne 0) { Stop-Run "The proof run did not pass every check. Read the output above; no live report should be committed." }
+$code = $LASTEXITCODE
+if ($code -eq 1) {
+  Write-Host "The proof stopped before the long run (see the preflight lines above). No report was written." -ForegroundColor Red
+  exit 1
+}
+if ($code -ne 0) {
+  Write-Host "The report was not accepted (see the checks above). Nothing was written to reports\live-nym\." -ForegroundColor Red
+  Write-Host "If a rejected copy was kept, it is in reports\tmp\rejected\ (ignored by git). Do not commit it."
+  exit $code
+}
 
 Write-Host ""
 Write-Host "Done. Next:" -ForegroundColor Green

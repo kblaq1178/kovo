@@ -282,3 +282,22 @@ describe("config", () => {
     expect(() => parseEchoIp("<html>")).toThrow();
   });
 });
+
+describe("DNS retry: direct comparison only", () => {
+  it("a direct request retries a failed name lookup at most twice and records it", async () => {
+    const t = new KovoTransport({ mode: "direct", status: {} as TransportStatus });
+    const err = await t.request("http://kovo-name-that-does-not-exist.invalid/").catch((e) => e);
+    expect((err as NodeJS.ErrnoException).code).toMatch(/ENOTFOUND|EAI_AGAIN/);
+    expect(t.ledger.directDnsRetries).toBe(2);
+    expect(t.ledger.records.at(-1)).toMatchObject({ route: "clearnet", ok: false, dnsRetries: 2 });
+  }, 20_000);
+
+  it("Kovo mode never retries directly: a dead proxy is refused once, with no DNS retry and no direct request", async () => {
+    const r = await resolveTransport({ selection: "nym", socks5Url: CLOSED_SOCKS5_URL, requireLiveNym: false, ipEchoUrl: echo() });
+    const t = new KovoTransport({ mode: "kovo", status: r.status, ledger: r.ledger });
+    const err = await t.request("http://kovo-name-that-does-not-exist.invalid/").catch((e) => e);
+    expect(err).toBeInstanceOf(KovoFailClosedError);
+    expect(r.ledger.directDnsRetries).toBe(0);
+    expect(r.ledger.records.filter((x) => x.route === "clearnet")).toHaveLength(0);
+  });
+});

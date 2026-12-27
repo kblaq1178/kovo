@@ -10,7 +10,7 @@ observers who combine what they see.
 
 | Leak | Without Kovo | With Kovo (live Nym) |
 | --- | --- | --- |
-| **Where requests come from** | Every service sees the operator's IP address. | Requests leave through the Nym mixnet; services see a Nym exit IP. DNS is resolved at the proxy (`socks5h://`), so destination lookups do not leave the operator's machine. |
+| **Where requests come from** | Every service sees the operator's IP address. | Requests leave through the Nym mixnet; services see a Nym exit IP. DNS is resolved at the proxy (`socks5h://`), so destination lookups do not leave the operator's machine. Exits are measured over IPv4 and IPv6, and the report accepts an address the services saw only if it was measured through Nym. |
 | **Who is paying and signing** | The public ERC-8004 identity wallet pays for data and signs trades. | A fresh ERC-5564 spending wallet pays and signs. The identity wallet never pays or signs. |
 | **What the agent was doing** | Payment requests carry `resource_url`, `description`, `reason`, and identifying headers (`user-agent`, `x-agent-id`, ...). | All are removed on every request. The payment authorization carries only `scheme`, `payer`, `signature`, `nonce`, `expiry`, `mac`. |
 | **A dropped connection** | n/a | Kovo refuses to send. It never falls back to a direct connection or to the test harness. |

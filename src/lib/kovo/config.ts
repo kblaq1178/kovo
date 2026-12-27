@@ -13,6 +13,8 @@ export interface KovoConfig {
   bscRpcUrl: string;
   bscTestnetRpcUrl: string;
   ipEchoUrl: string;
+  /** IPv6-only echo service; empty disables the IPv6 check. */
+  ipEchoV6Url?: string;
   publicBaseUrl?: string;
   alphaUrl?: string;
   bep322Url?: string;
@@ -61,6 +63,7 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     bscRpcUrl: str(env, "BSC_RPC_URL") ?? "https://bsc-dataseed.bnbchain.org",
     bscTestnetRpcUrl: str(env, "BSC_TESTNET_RPC_URL") ?? "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
     ipEchoUrl: str(env, "IP_ECHO_URL") ?? "https://api.ipify.org?format=json",
+    ipEchoV6Url: env["IP_ECHO_V6_URL"] === undefined ? "https://api6.ipify.org?format=json" : str(env, "IP_ECHO_V6_URL"),
     publicBaseUrl: str(env, "KOVO_PUBLIC_BASE_URL"),
     alphaUrl: str(env, "KOVO_ALPHA_URL"),
     bep322Url: str(env, "KOVO_BEP322_URL"),

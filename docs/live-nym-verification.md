@@ -17,14 +17,29 @@ Kovo's own three flows through live Nym. The steps below run only after approval
     nothing else from the website is exposed.
   - Flow 2 (chain reads): BSC mainnet `https://bsc-dataseed.bnbchain.org` and testnet
     `https://data-seed-prebsc-1-s1.bnbchain.org:8545`.
-  - IP echo: `https://api.ipify.org`.
+  - IP echo: `https://api.ipify.org` (IPv4) and `https://api6.ipify.org` (IPv6), each measured
+    for every flow in every sample, directly and through Nym.
 - **Report settings:** `KOVO_TRANSPORT=nym`, `KOVO_REQUIRE_LIVE_NYM=1`, 5 runs per mode,
   `--redact-direct-ip`.
-- **Masking:** after the comparison is made, the operator's own address is replaced in full with
-  `operator-ip-masked` everywhere in both files: the direct IP baseline, every flow's direct echo
-  IP, the IP the seller observed in the Without-Kovo run, and any sentence that mentions it. The
-  Nym exit IPs and the "Different: yes" result stay. Kovo then re-reads both files, refuses them if
-  the address is still present, and lists every IP address left (expected: only Nym exit IPs).
+- **Which addresses count as Nym exits:** only addresses Kovo measured through Nym (IPv4 and IPv6,
+  every flow, every sample). An exit can reach one service over IPv4 and another over IPv6 (the
+  tunnel is reachable over IPv6, the IPv4 echo is not), so both are measured. Every address the
+  seller and trade endpoint saw in Kovo mode is checked against these; any address that was not
+  measured is rejected, and the report is not accepted.
+- **Masking:** after the comparison, every one of the operator's own addresses (the direct
+  baseline, every direct IPv4 and IPv6 measurement in every sample, and what the seller and trade
+  endpoint saw in the Without-Kovo runs) is replaced in full with `operator-ip-masked` in both
+  files. The measured Nym exits and "Different: yes" stay. Kovo checks the masked files in memory
+  and writes them to `reports\live-nym\` only if no other address is left.
+- **Preflight:** before the long run, every destination is checked once directly and once through
+  Nym (mainnet and testnet chain IDs, seller 402, simulator, IPv4 echo; IPv6 echo optional). If
+  anything fails through Nym, the run does not start.
+- **DNS:** a failed name lookup in the direct comparison is retried at most twice per request, and
+  every retry is recorded in the report. Kovo-mode requests are never retried directly.
+- **Rejected reports:** a report that fails any check is not written to `reports\live-nym\`; a copy
+  for inspection goes to `reports\tmp\rejected\`, which git ignores. The check summary always
+  prints, with the operator's addresses masked; an unverified address is shown only by its network
+  prefix and where it appears in the JSON.
 - **Tunnel headers:** the tunnel adds `X-Forwarded-For` to every request. The demo services trust it
   only because they are explicitly started with `--trust-proxy`: they then take the caller's IP from
   it (so the seller records the Nym exit in the With-Kovo run) and do not count it as an identifying
