@@ -1,0 +1,152 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { privateKeyToAccount } from "viem/accounts";
+import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc.js";
+
+const BIN = path.resolve("bin/kovo.mjs");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kovo-cli-"));
+let bsc: MockBsc;
+let echo: Awaited<ReturnType<typeof startEcho>>;
+let env: NodeJS.ProcessEnv;
+
+interface Result { code: number | null; stdout: string; stderr: string }
+
+function kovo(args: string[], extra: NodeJS.ProcessEnv = {}, opts: { untilStdout?: RegExp; then?: (out: string) => Promise<void> } = {}): Promise<Result> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [BIN, ...args], { cwd: tmp, env: { ...env, ...extra } });
+    let stdout = "";
+    let stderr = "";
+    let triggered = false;
+    child.stdout.on("data", async (d) => {
+      stdout += d;
+      if (opts.untilStdout && !triggered && opts.untilStdout.test(stdout)) {
+        triggered = true;
+        await opts.then?.(stdout);
+        child.kill("SIGTERM");
+      }
+    });
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+beforeAll(async () => {
+  bsc = await startMockBsc();
+  echo = await startEcho();
+  const lh = (u: string) => u.replace("127.0.0.1", "localhost");
+  const base = { ...process.env };
+  for (const k of Object.keys(base)) if (k.startsWith("KOVO_") || k.startsWith("NYM_") || k.startsWith("BSC_") || k === "NODE_USE_ENV_PROXY") delete base[k];
+  env = {
+    ...base,
+    KOVO_DATA_DIR: path.join(tmp, "data"),
+    KOVO_TRANSPORT: "harness",
+    KOVO_HARNESS_LATENCY_MS: "0",
+    BSC_RPC_URL: lh(bsc.mainnetUrl),
+    BSC_TESTNET_RPC_URL: lh(bsc.testnetUrl),
+    IP_ECHO_URL: lh(echo.url),
+  };
+});
+afterAll(async () => {
+  await bsc.close();
+  await echo.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const NYM_DOWN = { KOVO_TRANSPORT: "nym", NYM_SOCKS5_URL: "socks5h://127.0.0.1:1" };
+
+describe("kovo CLI", () => {
+  it("status: labels the harness, and reports Nym unreachable with exit code 1", async () => {
+    const h = await kovo(["status"]);
+    expect(h.code).toBe(0);
+    expect(h.stdout).toContain("Transport:  Local Mixnet Proxy Harness");
+    const d = await kovo(["status"], NYM_DOWN);
+    expect(d.code).toBe(1);
+    expect(d.stdout).toContain("SOCKS5 unreachable: requests stopped");
+    const bad = await kovo(["status"], { ...NYM_DOWN, NYM_SOCKS5_URL: "socks5://127.0.0.1:1080" });
+    expect(bad.code).toBe(1);
+    expect(bad.stderr).toMatch(/KovoConfigError: Refusing socks5:\/\//);
+  });
+
+  it("stealth: prints a fresh spending address and hides the key unless --unsafe-print-key", async () => {
+    const a = await kovo(["stealth"]);
+    const b = await kovo(["stealth"]);
+    const addr = (r: Result) => /Address:\s+(0x[0-9a-fA-F]{40})/.exec(r.stdout)![1]!;
+    expect(a.code).toBe(0);
+    expect(addr(a)).not.toBe(addr(b));
+    expect(a.stdout).toContain("Private key:          hidden");
+    expect(a.stdout).not.toMatch(/Private key:\s+0x/);
+    expect(a.stdout).toMatch(/Public identity:\s+(0x[0-9a-fA-F]{40}) \(not used to pay or sign\)/);
+    const l1 = await kovo(["stealth", "--label", "s1"]);
+    const l2 = await kovo(["stealth", "--label", "s1"]);
+    expect(addr(l1)).toBe(addr(l2));
+    const u = await kovo(["stealth", "--unsafe-print-key"]);
+    const key = /Private key:\s+(0x[0-9a-f]{64})/.exec(u.stdout)![1]! as `0x${string}`;
+    expect(privateKeyToAccount(key).address).toBe(addr(u));
+    expect(u.stderr).toMatch(/WARNING: a private key was printed/);
+  });
+
+  it("run: completes all three tasks both ways and shows 3/3 refused · 0 direct fallbacks", async () => {
+    const r = await kovo(["run"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/paid-data\s+done\s+done/);
+    expect(r.stdout).toMatch(/swap\s+done\s+done/);
+    expect(r.stdout).toContain("* Wallet used to pay");
+    expect(r.stdout).toContain("Lost-connection test: 3/3 refused · 0 direct fallbacks");
+    expect(r.stdout).toContain("does not hide your IP address");
+  });
+
+  it("run: with Nym down, Kovo tasks are stopped (fail closed) and the lost-connection test still passes", async () => {
+    const r = await kovo(["run"], NYM_DOWN);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/rpc\s+done\s+stopped \(fail closed\)/);
+    expect(r.stdout).toContain("Lost-connection test: 3/3 refused · 0 direct fallbacks");
+  });
+
+  it("proof --out: writes Markdown and JSON, labelled harness and mock", async () => {
+    const out = path.join(tmp, "out", "harness");
+    const r = await kovo(["proof", "--out", out, "--samples", "1"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("MOCK CHAIN DATA");
+    const files = fs.readdirSync(out);
+    expect(files.filter((f) => f.endsWith(".md"))).toHaveLength(1);
+    expect(files.filter((f) => f.endsWith(".json"))).toHaveLength(1);
+    const report = JSON.parse(fs.readFileSync(path.join(out, files.find((f) => f.endsWith(".json"))!), "utf8"));
+    expect(report.transport.state).toBe("harness");
+    expect(report.chainData.mockData).toBe(true);
+    const down = await kovo(["proof"], NYM_DOWN);
+    expect(down.code).toBe(1);
+    expect(down.stderr).toContain("No report written");
+  });
+
+  it("identity: runs the separate identity check", async () => {
+    const r = await kovo(["identity"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("Identity check through: Local Mixnet Proxy Harness");
+    expect(r.stdout).toMatch(/bsc-testnet: chain 97/);
+  });
+
+  it("proxy: starts on 127.0.0.1, serves /status, and stops cleanly", async () => {
+    let body: { status?: { label?: string } } = {};
+    const r = await kovo(["proxy", "--port", "0"], {}, {
+      untilStdout: /listening on (http:\/\/127\.0\.0\.1:\d+)[\s\S]*Ctrl\+C/,
+      then: async (out) => {
+        const url = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(out)![1];
+        body = (await (await fetch(`${url}/status`)).json()) as typeof body;
+      },
+    });
+    expect(body.status?.label).toBe("Local Mixnet Proxy Harness");
+    expect(r.stdout).toContain("Stopped.");
+    expect(r.code).toBe(0);
+  });
+
+  it("unknown commands and bad flags exit 64 with help", async () => {
+    expect((await kovo(["frobnicate"])).code).toBe(64);
+    expect((await kovo(["proof", "--out"])).code).toBe(64);
+    const h = await kovo(["help"]);
+    expect(h.code).toBe(0);
+    expect(h.stdout).toContain("Usage: kovo <command>");
+  });
+});

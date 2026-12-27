@@ -6,7 +6,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit -p tsconfig.json",
-    "proof": "tsx scripts/proof.ts"
+    "proof": "tsx scripts/proof.ts",
+    "kovo": "node bin/kovo.mjs",
+    "proxy": "node bin/kovo.mjs proxy",
+    "example": "tsx examples/sdk-agent.ts",
+    "example:proxy": "tsx examples/proxy-agent.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -26,5 +30,8 @@
   "type": "module",
   "engines": {
     "node": ">=22"
+  },
+  "bin": {
+    "kovo": "bin/kovo.mjs"
   }
 }

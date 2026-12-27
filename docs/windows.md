@@ -172,6 +172,48 @@ Kovo never sends them directly, and never switches to the Local Mixnet Proxy Har
 
 The client's files live inside WSL2 at `~/.nym/socks5-clients/kovo`.
 
+## Use Kovo from your agent
+
+Command line (all commands also take `--json` where it makes sense):
+
+```powershell
+npm run kovo -- status
+```
+```powershell
+npm run kovo -- stealth
+```
+```powershell
+npm run kovo -- run
+```
+```powershell
+npm run kovo -- proof --out .\reports\harness
+```
+```powershell
+npm run kovo -- identity
+```
+
+Local proxy on `http://127.0.0.1:8787` (keep this window open), then the example agent that
+talks to it over plain HTTP, in a second window:
+
+```powershell
+npm run proxy
+```
+```powershell
+npm run example:proxy
+```
+
+The SDK example agent:
+
+```powershell
+npm run example
+```
+
+For quicker local tests with the harness, you can lower its simulated delay:
+
+```powershell
+$env:KOVO_HARNESS_LATENCY_MS = "0"
+```
+
 ## Proof report
 
 Runs the three tasks without and with Kovo (three times each by default), the lost-connection

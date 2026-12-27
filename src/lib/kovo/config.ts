@@ -1,9 +1,26 @@
+import fs from "node:fs";
 import path from "node:path";
+
+/**
+ * Loads `.env` from the current folder into process.env, if it exists. Variables already set
+ * in the environment win. Used by the CLI and examples; the SDK itself never reads files
+ * unless asked.
+ */
+export function loadDotEnv(file = ".env"): boolean {
+  const p = path.resolve(file);
+  if (!fs.existsSync(p)) return false;
+  const before = { ...process.env };
+  process.loadEnvFile(p);
+  for (const [k, v] of Object.entries(before)) process.env[k] = v;
+  return true;
+}
 
 export interface KovoConfig {
   nymSocks5Url: string;
   /** "nym" (default) or "harness". Only an explicit "harness" ever selects the local test proxy. */
   transport: "nym" | "harness";
+  /** Simulated per-connection latency of the Local Mixnet Proxy Harness, [min, max] ms. */
+  harnessLatencyMs: [number, number];
   requireLiveNym: boolean;
   bscRpcUrl: string;
   bscTestnetRpcUrl: string;
@@ -34,12 +51,23 @@ function parseTransport(v: string | undefined): "nym" | "harness" {
   throw new Error(`KOVO_TRANSPORT must be "nym" or "harness", got "${v}"`);
 }
 
+function parseLatency(v: string | undefined): [number, number] {
+  if (v === undefined) return [120, 450];
+  const m = /^(\d+)(?:-(\d+))?$/.exec(v);
+  if (!m) throw new Error(`KOVO_HARNESS_LATENCY_MS must look like "120-450" or "0", got "${v}"`);
+  const lo = Number(m[1]);
+  const hi = m[2] === undefined ? lo : Number(m[2]);
+  if (hi < lo || hi > 60_000) throw new Error(`KOVO_HARNESS_LATENCY_MS range is invalid: "${v}"`);
+  return [lo, hi];
+}
+
 /** Reads Kovo settings from the environment, applying the documented defaults. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): KovoConfig {
   return {
     nymSocks5Url: str(env, "NYM_SOCKS5_URL") ?? "socks5h://127.0.0.1:1080",
     transport: parseTransport(str(env, "KOVO_TRANSPORT")),
     requireLiveNym: flag(env, "KOVO_REQUIRE_LIVE_NYM"),
+    harnessLatencyMs: parseLatency(str(env, "KOVO_HARNESS_LATENCY_MS")),
     bscRpcUrl: str(env, "BSC_RPC_URL") ?? "https://bsc-dataseed.bnbchain.org",
     bscTestnetRpcUrl: str(env, "BSC_TESTNET_RPC_URL") ?? "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
     ipEchoUrl: str(env, "IP_ECHO_URL") ?? "https://api.ipify.org?format=json",

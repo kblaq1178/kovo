@@ -1,0 +1,263 @@
+/**
+ * kovo <command>   (or: npm run kovo -- <command>)
+ *
+ *   status                 direct IP vs SOCKS5 exit IP; Live Nym Mixnet or not
+ *   stealth [--label L]    a fresh ERC-5564 spending address (key hidden unless --unsafe-print-key)
+ *   run [--privacy-pools]  Direct vs Kovo, three flows, what changed, lost-connection test
+ *   proof [--out DIR] [--samples N] [--privacy-pools]
+ *                          the four-part report as Markdown and JSON
+ *   proxy [--port 8787] [--label L]
+ *                          the local proxy on 127.0.0.1
+ *   identity               the identity wallet check (separate from spending runs)
+ *
+ * Add --json to status, stealth, run, or identity for machine-readable output.
+ */
+import { loadConfig, loadDotEnv } from "../lib/kovo/config.js";
+import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity.js";
+import { isLoopbackAddress } from "../lib/kovo/scrub.js";
+import { createSession, publicSession, revealSpendingKey } from "../lib/kovo/session.js";
+import { writeProofReport } from "../lib/kovo/proof-render.js";
+import { resolveTransportFromConfig, KovoFailClosedError } from "../lib/kovo/transport/index.js";
+import { createKovoClient } from "../sdk/index.js";
+import { DEFAULT_PROXY_PORT, startLocalProxy } from "../proxy/server.js";
+
+interface Args {
+  command: string;
+  flags: Set<string>;
+  values: Map<string, string>;
+}
+
+const VALUE_FLAGS = new Set(["--out", "--samples", "--port", "--label"]);
+
+export function parseArgs(argv: string[]): Args {
+  const flags = new Set<string>();
+  const values = new Map<string, string>();
+  let command = "";
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (VALUE_FLAGS.has(a)) {
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) throw new Error(`${a} needs a value`);
+      values.set(a, v);
+      i++;
+    } else if (a.startsWith("--")) flags.add(a);
+    else if (!command) command = a;
+    else throw new Error(`Unexpected argument: ${a}`);
+  }
+  return { command, flags, values };
+}
+
+const HELP = `Kovo: privacy proxy for AI agents on BNB Chain
+
+Usage: kovo <command> [options]   (or: npm run kovo -- <command> [options])
+
+  status                  Compare your direct IP with the SOCKS5 exit IP
+  stealth [--label L]     Print a fresh ERC-5564 spending address
+          [--unsafe-print-key]  also print its private key (trusted machine only)
+  run [--privacy-pools]   Run the three tasks without and with Kovo, and the lost-connection test
+  proof [--out DIR] [--samples N] [--privacy-pools]
+                          Write the four-part proof report (Markdown and JSON)
+  proxy [--port ${DEFAULT_PROXY_PORT}] [--label L]
+                          Start the local proxy on 127.0.0.1
+  identity                Check the public identity wallet (separate from spending runs)
+
+Options: --json (status, stealth, run, identity)
+Settings come from the environment, or a .env file in the current folder (see .env.example).`;
+
+const out = (s = "") => process.stdout.write(s + "\n");
+const err = (s = "") => process.stderr.write(s + "\n");
+const json = (v: unknown) => out(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x), 2));
+
+async function status(a: Args): Promise<number> {
+  const config = loadConfig();
+  const r = await resolveTransportFromConfig(config);
+  try {
+    if (a.flags.has("--json")) json(r.status);
+    else {
+      out(`Transport:  ${r.status.label}`);
+      out(`SOCKS5:     ${r.status.socks5Url}`);
+      if (r.status.state !== "harness") {
+        out(`Direct IP:  ${r.status.directIp ?? "unmeasured"}`);
+        out(`Exit IP:    ${r.status.exitIp ?? "unmeasured"}`);
+      }
+      out(r.status.detail);
+    }
+    return r.status.usable ? 0 : 1;
+  } finally {
+    await r.harness?.stop();
+  }
+}
+
+function stealth(a: Args): number {
+  const config = loadConfig();
+  const identity = loadOrCreateIdentity(config.dataDir);
+  const s = createSession({ mode: "kovo", identity, sessionLabel: a.values.get("--label") });
+  const unsafe = a.flags.has("--unsafe-print-key");
+  if (a.flags.has("--json")) {
+    json({ ...publicSession(s), ...(unsafe ? { spendingPrivateKey: revealSpendingKey(s, { unsafe: true }) } : {}) });
+  } else {
+    out("Fresh ERC-5564 spending wallet");
+    out(`  Address:              ${s.spendingAddress}`);
+    out(`  Public identity:      ${identity.address} (not used to pay or sign)`);
+    out(`  Meta-address:         ${s.metaAddress}`);
+    out(`  Ephemeral public key: ${s.announcement!.ephemeralPublicKey}`);
+    out(`  View tag:             ${s.announcement!.viewTag}`);
+    out(`  Key recovery checked: ${s.verification!.recoveredKeyMatches && s.verification!.viewTagMatches ? "yes" : "NO"}`);
+    if (!unsafe) out("  Private key:          hidden (add --unsafe-print-key on a trusted machine to show it)");
+    else out(`  Private key:          ${revealSpendingKey(s, { unsafe: true })}`);
+  }
+  if (unsafe) err("WARNING: a private key was printed. Do not share it, screenshot it, or paste it anywhere.");
+  if (identity.warning) err(identity.warning);
+  return 0;
+}
+
+async function run(a: Args): Promise<number> {
+  const client = createKovoClient({ mode: "kovo", fundingMode: a.flags.has("--privacy-pools") ? "privacy-pools-simulated" : "none" });
+  try {
+    const st = await client.status();
+    if (!a.flags.has("--json")) out(`Transport: ${st.label}\n`);
+    const cmp = await client.runComparison();
+    const ks = await client.runFailClosedKillSwitch();
+    const funding = a.flags.has("--privacy-pools") ? client.prepareCompliantFunding() : null;
+    const flows = ["paid-data", "rpc", "swap"] as const;
+    if (a.flags.has("--json")) {
+      json({ transport: st, comparison: cmp, lostConnectionTest: ks, funding });
+    } else {
+      out("Tasks          Without Kovo   With Kovo");
+      for (const f of flows) {
+        const d = cmp.direct.outcomes[f];
+        const k = cmp.kovo.outcomes[f];
+        out(`${f.padEnd(15)}${(d.ok ? "done" : "failed").padEnd(15)}${k.ok ? "done" : k.refused ? "stopped (fail closed)" : `failed: ${k.error ?? (k.data as { failure?: string | null } | null)?.failure ?? "unknown"}`}`);
+      }
+      out("\nWhat changed");
+      for (const c of cmp.changes) {
+        out(`  ${c.changed ? "*" : " "} ${c.detail}`);
+        out(`      without: ${c.withoutKovo}`);
+        out(`      with:    ${c.withKovo}`);
+      }
+      out("  (* = different with Kovo)");
+      if (st.state === "harness") out("\nNote: the Local Mixnet Proxy Harness does not hide your IP address; the IP rows are expected to match.");
+      out(`\nLost-connection test: ${ks.summary}${ks.passed ? "" : "  FAILED"}`);
+      if (funding) out(`\nPrivacy Pools funding (Simulated): commitment ${funding.commitment}, proof ${funding.inclusionProof.verified ? "verifies" : "fails"}, no deposit made.`);
+      out("\nPayments are signed but not settled. Trades are a signed dry run, not broadcast.");
+    }
+    const allOk = flows.every((f) => cmp.kovo.outcomes[f].ok && cmp.direct.outcomes[f].ok);
+    return allOk && ks.passed ? 0 : 1;
+  } finally {
+    await client.close();
+  }
+}
+
+async function proof(a: Args): Promise<number> {
+  const samples = Number(a.values.get("--samples") ?? 3);
+  if (!Number.isInteger(samples) || samples < 1 || samples > 50) throw new Error("--samples must be an integer from 1 to 50");
+  const client = createKovoClient({ mode: "kovo", fundingMode: a.flags.has("--privacy-pools") ? "privacy-pools-simulated" : "none" });
+  try {
+    out("Checking the transport...");
+    const st = await client.status();
+    out(`Transport: ${st.label}`);
+    if (!st.usable) {
+      err(st.detail);
+      err("No report written: Kovo stopped every request, so there is nothing to prove.");
+      return 1;
+    }
+    const urls = await client.urls();
+    if (st.state === "live-nym") {
+      const loop = [urls.alphaUrl, urls.bep322Url].filter((u) => {
+        const h = new URL(u).hostname;
+        return h === "localhost" || isLoopbackAddress(h);
+      });
+      if (loop.length) {
+        err("Live Nym needs a public seller and simulator: set KOVO_PUBLIC_BASE_URL (or KOVO_ALPHA_URL and KOVO_BEP322_URL).");
+        return 1;
+      }
+    }
+    const secrets: Uint8Array[] = [];
+    const report = await client.runProofHarness({ samples, onProgress: (m) => out(m), collectSecrets: secrets });
+    const written = writeProofReport(report, { outDir: a.values.get("--out"), secrets });
+    out("");
+    for (const c of report.summary) out(`${c.pass === null ? "n/a " : c.pass ? "pass" : "FAIL"}  ${c.name}`);
+    out("");
+    if (report.chainData.mockData) out("MOCK CHAIN DATA: this report is labelled as mock and is not a live result.");
+    out(report.honesty);
+    out(`Markdown: ${written.markdownPath}`);
+    out(`JSON:     ${written.jsonPath}`);
+    return report.summary.some((c) => c.pass === false) ? 2 : 0;
+  } finally {
+    await client.close();
+  }
+}
+
+async function proxy(a: Args): Promise<number> {
+  const port = Number(a.values.get("--port") ?? DEFAULT_PROXY_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be 0-65535 (0 = any free port)");
+  const p = await startLocalProxy({ port, sessionLabel: a.values.get("--label") });
+  const st = await p.client.status();
+  out(`Kovo local proxy listening on ${p.url}`);
+  out(`Transport: ${st.label}`);
+  if (!st.usable) out(`Every request will be stopped (HTTP 503) until this is fixed: ${st.detail}`);
+  out("Endpoints: GET /status, GET /alpha, POST /rpc, POST /swap, POST /forward. Ctrl+C to stop.");
+  await new Promise<void>((resolve) => {
+    const stop = () => resolve();
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+  await p.close();
+  out("Stopped.");
+  return 0;
+}
+
+async function identity(a: Args): Promise<number> {
+  const client = createKovoClient({ mode: "kovo" });
+  try {
+    const r = await client.identityCheck();
+    if (a.flags.has("--json")) json(r);
+    else {
+      out(`Identity check through: ${r.transportLabel}`);
+      out(`Identity: ${r.identityAddress}`);
+      for (const c of [r.mainnet, r.testnet]) {
+        out(`  ${c.chain}: chain ${c.chainId}, block ${c.blockNumber}, balance ${c.account.balanceBnb} BNB, nonce ${c.account.nonce}, ERC-8004 registry code: ${c.erc8004Registry.hasCode ? "yes" : "no"}`);
+      }
+      out(r.mainnet.registrationNote);
+    }
+    return r.ok ? 0 : 1;
+  } finally {
+    await client.close();
+  }
+}
+
+export async function main(argv: string[]): Promise<number> {
+  loadDotEnv();
+  let a: Args;
+  try {
+    a = parseArgs(argv);
+  } catch (e) {
+    err((e as Error).message);
+    return 64;
+  }
+  try {
+    switch (a.command) {
+      case "status": return await status(a);
+      case "stealth": return stealth(a);
+      case "run": return await run(a);
+      case "proof": return await proof(a);
+      case "proxy": return await proxy(a);
+      case "identity": return await identity(a);
+      case "":
+      case "help":
+        out(HELP);
+        return a.command === "help" || a.flags.has("--help") ? 0 : 64;
+      default:
+        err(`Unknown command: ${a.command}\n`);
+        err(HELP);
+        return 64;
+    }
+  } catch (e) {
+    if (e instanceof KovoFailClosedError) {
+      err(`Stopped: ${e.message}`);
+      return 1;
+    }
+    err(`${(e as Error).name}: ${(e as Error).message}`);
+    return 1;
+  }
+}
