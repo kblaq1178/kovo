@@ -8,7 +8,7 @@ import { fromHex } from "../src/lib/kovo/crypto/keys";
 import { startDemoServer, type DemoServer } from "../src/lib/kovo/demo-server";
 import type { FlowUrls } from "../src/lib/kovo/flows";
 import { latencyStats, runProofHarness, type ProofReport } from "../src/lib/kovo/proof";
-import { assertNoSecrets, maskIp, redactIps, renderProofMarkdown, reportKind, reportToJson, writeProofReport } from "../src/lib/kovo/proof-render";
+import { MASKED_IP, assertNoSecrets, containsIp, listIps, redactIps, renderProofMarkdown, reportKind, reportToJson, writeProofReport } from "../src/lib/kovo/proof-render";
 import { KovoTransport, LocalMixnetHarness, resolveTransport, type TransportStatus } from "../src/lib/kovo/transport/index";
 import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
@@ -246,23 +246,47 @@ describe("writing reports", () => {
     expect(reportKind(report)).toBe("harness");
   });
 
-  it("masks the operator's own IP in saved files, keeping the comparison result", () => {
-    expect(maskIp("102.89.34.17")).toBe("102.89.x.x");
-    expect(maskIp("2001:db8:1:2::5")).toBe("2001:db8:…");
-    expect(redactIps("seen 102.89.34.17 and 198.51.100.73", ["102.89.34.17"])).toBe("seen 102.89.x.x and 198.51.100.73");
+  it("fully masks the operator's own IP everywhere, keeping the Nym exit IP and the comparison result", () => {
+    // Whole-token matching: a masked 1.2.3.4 must not touch 21.2.3.45 or 1.2.3.45.
+    expect(redactIps("a 1.2.3.4 b 21.2.3.45 c 1.2.3.45 d (1.2.3.4)", ["1.2.3.4"])).toBe(`a ${MASKED_IP} b 21.2.3.45 c 1.2.3.45 d (${MASKED_IP})`);
+    expect(redactIps("v6 2001:db8::5 and 2001:db8::55", ["2001:db8::5"])).toBe(`v6 ${MASKED_IP} and 2001:db8::55`);
+    expect(containsIp("x 102.89.34.17,", ["102.89.34.17"])).toBe(true);
+    // End of a sentence, and in JSON quotes: still found and masked.
+    expect(redactIps("seen 102.89.34.17. Then \"102.89.34.17\"", ["102.89.34.17"])).toBe(`seen ${MASKED_IP}. Then "${MASKED_IP}"`);
+    expect(redactIps("102.89.34.170 and 9.102.89.34.17", ["102.89.34.17"])).toBe("102.89.34.170 and 9.102.89.34.17");
+    expect(listIps("from 198.51.100.73 and 127.0.0.1 and 2001:db8:1::7")).toEqual(["198.51.100.73", "127.0.0.1", "2001:db8:1::7"]);
+    expect(listIps("generated 2026-12-27T20:14:31.361Z, block 0x2e1a3b0")).toEqual([]);
+    expect(listIps("services see 198.51.100.73 instead of 102.89.34.17.")).toEqual(["198.51.100.73", "102.89.34.17"]);
+    expect(listIps("full 2001:0db8:0000:0000:0000:ff00:0042:8329.")).toEqual(["2001:0db8:0000:0000:0000:ff00:0042:8329"]);
+
+    const home = "102.89.34.17", homeV6 = "2001:db8:aa::17", exit = "198.51.100.73";
     const live: ProofReport = {
       ...report,
       chainData: { ...report.chainData, source: "live", mockData: false },
-      transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true },
-      part2_sourceIp: { ...report.part2_sourceIp, ipIsolationClaimed: true, directIp: "102.89.34.17", exitIps: ["198.51.100.73"], differ: true },
+      transport: { ...report.transport, state: "live-nym", liveNym: true, claimsNymExit: true, detail: `Live Nym Mixnet: services see ${exit} instead of ${home}.` },
+      part1_outboundFlows: { ...report.part1_outboundFlows, flows: report.part1_outboundFlows.flows.map((f) => ({ ...f, directEchoIp: home, kovoEchoIp: exit })) },
+      part2_sourceIp: {
+        ...report.part2_sourceIp, ipIsolationClaimed: true, directIp: home, exitIps: [exit], differ: true,
+        evidence: { ...report.part2_sourceIp.evidence, paidData: { direct: { ...report.part2_sourceIp.evidence.paidData.direct!, sellerCallerIp: homeV6 }, kovo: { ...report.part2_sourceIp.evidence.paidData.kovo!, sellerCallerIp: exit } } },
+      },
+      whatChanged: [...report.whatChanged, { detail: "IP address the seller saw", withoutKovo: homeV6, withKovo: exit, changed: true }],
       run: { ...report.run, destinations: { ...report.run.destinations, alphaUrl: "https://t.example/api/v1/alpha", bep322Url: "https://t.example/api/v1/bep322" } },
     };
-    const w = writeProofReport(live, { reportsDir: path.join(tmp, "redact"), secrets, redactIps: ["102.89.34.17"] });
+    const w = writeProofReport(live, { reportsDir: path.join(tmp, "redact"), secrets, redactIps: [home, homeV6] });
     const md = fs.readFileSync(w.markdownPath, "utf8");
-    const json = JSON.parse(fs.readFileSync(w.jsonPath, "utf8"));
-    expect(md).not.toContain("102.89.34.17");
-    expect(md).toContain("| 102.89.x.x | 198.51.100.73 | yes |");
-    expect(json.part2_sourceIp).toMatchObject({ directIp: "102.89.x.x", differ: true, ipIsolationClaimed: true });
+    const raw = fs.readFileSync(w.jsonPath, "utf8");
+    const json = JSON.parse(raw);
+    for (const text of [md, raw]) {
+      expect(text).not.toContain(home);
+      expect(text).not.toContain(homeV6);
+      expect(text).not.toContain("102.89");
+      expect(text).toContain(exit);
+    }
+    expect(md).toContain(`| ${MASKED_IP} | ${exit} | yes |`);
+    expect(json.part2_sourceIp).toMatchObject({ directIp: MASKED_IP, exitIps: [exit], differ: true, ipIsolationClaimed: true });
+    expect(json.part2_sourceIp.evidence.paidData.direct.sellerCallerIp).toBe(MASKED_IP);
+    expect(json.part2_sourceIp.evidence.paidData.kovo.sellerCallerIp).toBe(exit);
+    expect(listIps(md + raw).filter((ip) => ip !== exit && !ip.startsWith("127."))).toEqual([]);
   });
 
   it("refuses to write when Kovo stopped every request", () => {

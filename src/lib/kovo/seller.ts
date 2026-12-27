@@ -27,6 +27,20 @@ export interface SimpleRequest {
   headers: Record<string, string>;
   body?: string;
   remoteAddress?: string;
+  /**
+   * True when the request reached this handler through a proxy in front of it (a tunnel, a
+   * hosting load balancer, the Next.js server). Forwarding headers were then added by that hop,
+   * not by the caller, so they are used only for the caller IP, never counted as identifying
+   * headers the agent sent.
+   */
+  forwardedByProxy?: boolean;
+}
+
+/** Whether a header the seller received counts as an identifying header the caller sent. */
+export function countsAsCallerHeader(req: SimpleRequest, name: string, value: string): boolean {
+  if (name !== "x-forwarded-for") return true;
+  if (req.forwardedByProxy) return false;
+  return !value.split(",").every((ip) => isLoopbackAddress(ip));
 }
 export interface SimpleResponse {
   status: number;
@@ -137,7 +151,7 @@ export class AlphaSeller {
     for (const name of IDENTIFYING_HEADERS) {
       const v = h[name];
       if (!v) continue;
-      if (name === "x-forwarded-for" && v.split(",").every((ip) => isLoopbackAddress(ip))) continue;
+      if (!countsAsCallerHeader(req, name, v)) continue;
       identifying[name] = v;
     }
     return {

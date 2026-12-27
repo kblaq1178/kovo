@@ -12,6 +12,9 @@ export async function toSimpleRequest(request: Request): Promise<SimpleRequest> 
     headers,
     body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.text(),
     remoteAddress: forwarded || headers["x-real-ip"] || undefined,
+    // Route handlers always sit behind the Next.js server (and often a hosting proxy), which add
+    // the forwarding headers themselves.
+    forwardedByProxy: true,
   };
 }
 

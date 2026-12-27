@@ -6,6 +6,7 @@ import http from "node:http";
 import type net from "node:net";
 import { BEP322_PATH, Bep322Simulator } from "./bep322";
 import { ALPHA_PATH, AlphaSeller, type SimpleRequest, type SimpleResponse } from "./seller";
+import { isLoopbackAddress } from "./scrub";
 
 export interface DemoServer {
   baseUrl: string;
@@ -31,7 +32,17 @@ export async function startDemoServer(opts: {
     for await (const c of req) chunks.push(c as Buffer);
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers[k] = Array.isArray(v) ? v.join(", ") : v;
-    const sreq: SimpleRequest = { method: req.method ?? "GET", path: req.url ?? "/", headers, body: Buffer.concat(chunks).toString("utf8"), remoteAddress: req.socket.remoteAddress };
+    const peer = req.socket.remoteAddress ?? "";
+    const sreq: SimpleRequest = {
+      method: req.method ?? "GET",
+      path: req.url ?? "/",
+      headers,
+      body: Buffer.concat(chunks).toString("utf8"),
+      remoteAddress: peer,
+      // A connection from this machine with forwarding headers came through a local hop
+      // (for example a tunnel such as cloudflared), which added those headers itself.
+      forwardedByProxy: isLoopbackAddress(peer.replace(/^::ffff:/, "")) && "x-forwarded-for" in headers,
+    };
     const path = new URL(sreq.path, "http://x").pathname;
     let out: SimpleResponse;
     try {

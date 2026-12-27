@@ -45,7 +45,7 @@ an identity check from spending should run it at a different time.
 
 | Exception | Why |
 | --- | --- |
-| Direct IP baseline to the echo service | Measures the operator's real IP so the report can compare it. Carries no agent traffic. In saved live reports the operator's IP is masked. |
+| Direct IP baseline to the echo service | Measures the operator's real IP so the report can compare it. Carries no agent traffic. In saved live reports the operator's IP is fully masked. |
 | Browser to the website's own API | The page talks to its own server, which then runs the flows. |
 | The Without-Kovo comparison runs | Deliberately direct, to show what leaks without Kovo. |
 | Harbourmaster provider lookup | Made by the start-nym scripts before the Nym client starts; not by Kovo while running. |
@@ -65,5 +65,7 @@ Any other direct request in Kovo mode is blocked and counted; the report lists i
 
 - The demo seller records the caller IP from the first non-loopback `X-Forwarded-For` entry, which
   a client can set. It is used only to show what the seller observed, never for routing.
+- Forwarding headers added by a tunnel or hosting proxy in front of the demo services are not
+  counted as identifying headers the agent sent; a forwarding header the agent sends itself is.
 - The website never trusts forwarded host headers. Flows 1 and 3 use `KOVO_PUBLIC_BASE_URL` when it
   is set, otherwise the server's own loopback address.

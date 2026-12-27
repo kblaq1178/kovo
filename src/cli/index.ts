@@ -17,7 +17,7 @@ import { loadDotEnv } from "../lib/kovo/dotenv";
 import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity";
 import { isLoopbackAddress } from "../lib/kovo/scrub";
 import { createSession, publicSession, revealSpendingKey } from "../lib/kovo/session";
-import { writeProofReport } from "../lib/kovo/proof-render";
+import { listIps, writeProofReport } from "../lib/kovo/proof-render";
 import { resolveTransportFromConfig, KovoFailClosedError } from "../lib/kovo/transport/index";
 import { createKovoClient } from "../sdk/index";
 import { DEFAULT_PROXY_PORT, startLocalProxy } from "../proxy/server";
@@ -183,7 +183,19 @@ async function proof(a: Args): Promise<number> {
           .filter((x): x is string => !!x && !(report.part2_sourceIp.exitIps as string[]).includes(x))
       : [];
     const written = writeProofReport(report, { outDir: a.values.get("--out"), secrets, redactIps: redact });
-    if (redact.length) out(`Masked the operator's own IP address in the saved report (${[...new Set(redact)].length} address).`);
+    if (a.flags.has("--redact-direct-ip")) {
+      const fs = await import("node:fs");
+      const saved = fs.readFileSync(written.markdownPath, "utf8") + fs.readFileSync(written.jsonPath, "utf8");
+      const exits = new Set(report.part2_sourceIp.exitIps);
+      const left = listIps(saved);
+      const unexpected = left.filter((ip) => !exits.has(ip) && !isLoopbackAddress(ip));
+      out(`Masked the operator's own IP address everywhere in both files (${new Set(redact).size} address${new Set(redact).size === 1 ? "" : "es"}).`);
+      out(`IP addresses left in the report: ${left.length ? left.map((ip) => `${ip}${exits.has(ip) ? " (Nym exit)" : isLoopbackAddress(ip) ? " (loopback)" : " (UNEXPECTED)"}`).join(", ") : "none"}`);
+      if (unexpected.length) {
+        err(`Stopping: unexpected IP address(es) in the saved report: ${unexpected.join(", ")}. Do not commit these files.`);
+        return 2;
+      }
+    }
     out("");
     for (const c of report.summary) out(`${c.pass === null ? "n/a " : c.pass ? "pass" : "FAIL"}  ${c.name}`);
     out("");

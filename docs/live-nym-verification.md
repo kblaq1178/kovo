@@ -19,7 +19,15 @@ Kovo's own three flows through live Nym. The steps below run only after approval
     `https://data-seed-prebsc-1-s1.bnbchain.org:8545`.
   - IP echo: `https://api.ipify.org`.
 - **Report settings:** `KOVO_TRANSPORT=nym`, `KOVO_REQUIRE_LIVE_NYM=1`, 5 runs per mode,
-  `--redact-direct-ip` (the operator's own IP is masked in the saved files after the comparison).
+  `--redact-direct-ip`.
+- **Masking:** after the comparison is made, the operator's own address is replaced in full with
+  `operator-ip-masked` everywhere in both files: the direct IP baseline, every flow's direct echo
+  IP, the IP the seller observed in the Without-Kovo run, and any sentence that mentions it. The
+  Nym exit IPs and the "Different: yes" result stay. Kovo then re-reads both files, refuses them if
+  the address is still present, and lists every IP address left (expected: only Nym exit IPs).
+- **Tunnel headers:** the tunnel adds `X-Forwarded-For` to every request. The demo services use it
+  only as the caller's IP (so the seller records the Nym exit in the With-Kovo run) and never count
+  it as an identifying header the agent sent.
 
 ## The tunnel
 

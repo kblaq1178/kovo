@@ -266,6 +266,15 @@ describe("Flow 3: PancakeSwap V2 trade dry run", () => {
   });
 });
 
+describe("demo services behind a local tunnel", () => {
+  it("treat X-Forwarded-For from a loopback hop as transport, recording the forwarded caller IP", async () => {
+    await fetch(`${demo.baseUrl}/api/v1/alpha`, { headers: { "x-forwarded-for": "198.51.100.73" } });
+    expect(demo.seller.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", identifyingHeaders: {} });
+    await fetch(`${demo.baseUrl}/api/v1/bep322`, { method: "POST", headers: { "x-forwarded-for": "198.51.100.73" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendPrivateTransaction", params: [] }) });
+    expect(demo.simulator.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", identifyingHeaders: {} });
+  });
+});
+
 describe("BEP-322 dry-run simulator", () => {
   const account = privateKeyToAccount(`0x${"78".repeat(32)}`);
   const call = async (sim: Bep322Simulator, method: string, params: unknown[]) =>

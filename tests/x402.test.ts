@@ -100,6 +100,20 @@ describe("x402/B402 seller", () => {
   });
 });
 
+describe("forwarding headers added by a proxy in front of the seller", () => {
+  it("are used for the caller IP but never counted as headers the agent sent", async () => {
+    const seller = new AlphaSeller({ macKey: "k" });
+    await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.73" }, remoteAddress: "127.0.0.1", forwardedByProxy: true });
+    expect(seller.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", identifyingHeaders: {} });
+  });
+
+  it("still count when the caller sends them itself", async () => {
+    const seller = new AlphaSeller({ macKey: "k" });
+    await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.73" }, remoteAddress: "203.0.113.9" });
+    expect(seller.observations.at(-1)?.identifyingHeaders).toEqual({ "x-forwarded-for": "198.51.100.73" });
+  });
+});
+
 describe("agent-side checks before signing", () => {
   it("refuses unexpected terms", () => {
     const base = { scheme: "eip712", chainId: 56, token: "0x55d398326f99059fF775485246999027B3197955", recipient: payer.address, amount: "100", expiry: Math.floor(Date.now() / 1000) + 60, resource: "/api/v1/alpha" } as unknown as PaymentChallenge;

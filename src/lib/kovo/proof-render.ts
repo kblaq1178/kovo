@@ -184,18 +184,36 @@ export function reportKind(r: ProofReport): ReportKind {
   throw new Error(`Refusing to write a report: Kovo stopped every request (${r.transport.label}). Start the Nym client, or set KOVO_TRANSPORT=harness for a labelled harness run.`);
 }
 
-/** "102.89.34.17" becomes "102.89.x.x"; IPv6 keeps its first two groups. */
-export function maskIp(ip: string): string {
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return ip.split(".").slice(0, 2).join(".") + ".x.x";
-  if (ip.includes(":")) return ip.split(":").slice(0, 2).join(":") + ":…";
-  return "redacted";
-}
+/** What a masked address reads as in saved reports. */
+export const MASKED_IP = "operator-ip-masked";
 
-/** Replaces every occurrence of the given IP addresses with a masked form. */
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Matches the address only as a whole token, so "1.2.3.4" never touches "21.2.3.45". */
+// A "." next to the address belongs to a longer address only when a digit is on its other side,
+// so "…instead of 102.89.34.17." (end of a sentence) is still matched.
+const ipToken = (ip: string) => new RegExp(`(?<![0-9A-Fa-f:]|\\d\\.)${escapeRe(ip)}(?![0-9A-Fa-f:]|\\.\\d)`, "g");
+
+/** Fully replaces every occurrence of the given IP addresses. */
 export function redactIps(text: string, ips: string[]): string {
   let out = text;
-  for (const ip of ips.filter((x) => x && x.length >= 3)) out = out.split(ip).join(maskIp(ip));
+  for (const ip of [...new Set(ips)].filter((x) => x && x.length >= 3)) out = out.replace(ipToken(ip), MASKED_IP);
   return out;
+}
+
+/** True if any of the addresses still appears as a whole token. */
+export function containsIp(text: string, ips: string[]): boolean {
+  return ips.filter((x) => x && x.length >= 3).some((ip) => ipToken(ip).test(text));
+}
+
+/** Every IPv4 or IPv6 address that appears in a text (for the reviewer's summary). */
+export function listIps(text: string): string[] {
+  const v4 = text.match(/(?<![0-9]|\d\.)(?:\d{1,3}\.){3}\d{1,3}(?![0-9]|\.\d)/g) ?? [];
+  // IPv6, including compressed forms ("2001:db8::5"). Requiring "::" or at least four colons keeps
+  // times such as 20:14:31 from being mistaken for addresses.
+  const v6 = (text.match(/(?<![0-9A-Fa-f:.])[0-9A-Fa-f:]{2,39}(?![0-9A-Fa-f:])/g) ?? []).filter(
+    (x) => /^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}$/.test(x) && (x.includes("::") || (x.match(/:/g)?.length ?? 0) >= 4),
+  );
+  return [...new Set([...v4, ...v6])];
 }
 
 export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[]; redactIps?: string[] } = {}) {
@@ -211,6 +229,9 @@ export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; ou
   const json = redactIps(reportToJson(r), opts.redactIps ?? []);
   assertNoSecrets(md, opts.secrets ?? []);
   assertNoSecrets(json, opts.secrets ?? []);
+  if (containsIp(md, opts.redactIps ?? []) || containsIp(json, opts.redactIps ?? [])) {
+    throw new Error("Refusing to write the report: a masked IP address is still present");
+  }
   fs.mkdirSync(dir, { recursive: true });
   const stamp = r.generatedAt.replace(/[:.]/g, "-");
   const base = path.join(/* turbopackIgnore: true */ dir, `kovo-proof-${kind}-${stamp}`);

@@ -5,8 +5,8 @@
  * broadcast anything.
  */
 import { keccak256, parseTransaction, recoverTransactionAddress, type Address, type Hex, type TransactionSerialized } from "viem";
-import { IDENTIFYING_HEADERS, isLoopbackAddress } from "./scrub";
-import { callerIpOf, type SimpleRequest, type SimpleResponse } from "./seller";
+import { IDENTIFYING_HEADERS } from "./scrub";
+import { callerIpOf, countsAsCallerHeader, type SimpleRequest, type SimpleResponse } from "./seller";
 
 export const BEP322_PATH = "/api/v1/bep322";
 export const DRY_RUN_NOTE = "Signed dry run, not broadcast.";
@@ -59,7 +59,7 @@ export class Bep322Simulator {
     for (const n of IDENTIFYING_HEADERS) {
       const v = headers[n];
       if (!v) continue;
-      if (n === "x-forwarded-for" && v.split(",").every((ip) => isLoopbackAddress(ip))) continue;
+      if (!countsAsCallerHeader(req, n, v)) continue;
       identifying[n] = v;
     }
     const obs: SubmissionObservation = { at: new Date().toISOString(), callerIp: callerIpOf(req), method: "", signer: null, identifyingHeaders: identifying, accepted: false, error: null };

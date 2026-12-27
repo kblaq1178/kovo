@@ -152,9 +152,13 @@ describe("kovo CLI", () => {
         seen.bep322 = (await fetch(`${base}/api/v1/bep322`, { method: "POST", body: "{}" })).status;
         seen.observations = (await fetch(`${base}/api/v1/observations`)).status;
         seen.root = (await fetch(`${base}/`)).status;
+        // A tunnel connects from this machine and adds X-Forwarded-For: the seller must use it
+        // as the caller IP and not report it as an identifying header the agent sent.
+        const viaTunnel = await (await fetch(`${base}/api/v1/alpha`, { headers: { "x-forwarded-for": "198.51.100.73" } })).json() as { observationId: string };
+        seen.tunnelObservation = viaTunnel.observationId ? 1 : 0;
       },
     });
-    expect(seen).toEqual({ alpha: 402, bep322: 200, observations: 404, root: 404 });
+    expect(seen).toEqual({ alpha: 402, bep322: 200, observations: 404, root: 404, tunnelObservation: 1 });
     expect(r.stdout).toContain("never broadcasts");
     expect(r.code).toBe(0);
   });
