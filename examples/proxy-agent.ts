@@ -4,7 +4,7 @@
  *   npm run example:proxy    (in another)
  * KOVO_PROXY_URL overrides http://127.0.0.1:8787.
  */
-import { loadDotEnv } from "../src/lib/kovo/config.js";
+import { loadDotEnv } from "../src/lib/kovo/dotenv";
 
 loadDotEnv();
 const PROXY = (process.env.KOVO_PROXY_URL ?? "http://127.0.0.1:8787").replace(/\/+$/, "");

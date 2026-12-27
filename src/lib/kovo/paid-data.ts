@@ -1,10 +1,10 @@
 /** Flow 1: buy the paid signal over x402/B402, signing with the session's spending wallet. */
 import { getAddress, isAddress, type Address } from "viem";
-import { CONTRACTS } from "./config.js";
-import { outboundHeaders, type AgentContext } from "./scrub.js";
-import type { PaymentReceipt, SellerObservation } from "./seller.js";
-import type { KovoSession } from "./session.js";
-import type { KovoTransport } from "./transport/index.js";
+import { CONTRACTS } from "./config";
+import { outboundHeaders, type AgentContext } from "./scrub";
+import type { PaymentReceipt, SellerObservation } from "./seller";
+import type { KovoSession } from "./session";
+import type { KovoTransport } from "./transport/index";
 import {
   AUTHORIZATION_FIELDS,
   X402_SCHEME,
@@ -13,7 +13,7 @@ import {
   signPayment,
   type PaymentAuthorization,
   type PaymentChallenge,
-} from "./x402.js";
+} from "./x402";
 
 export class PaymentFlowError extends Error {
   override readonly name = "PaymentFlowError";

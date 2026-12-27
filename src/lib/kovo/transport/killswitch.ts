@@ -3,10 +3,10 @@
  * nothing global is changed) Kovo is pointed at a closed SOCKS5 port and every flow is run.
  * Expected: every flow refused with KovoFailClosedError, zero direct fallbacks.
  */
-import { KovoFailClosedError } from "./errors.js";
-import { probeSocks5 } from "./probe.js";
-import { parseSocks5hUrl } from "./socks-url.js";
-import { EgressLedger, KovoTransport, resolveTransport, type FlowName } from "./transport.js";
+import { KovoFailClosedError } from "./errors";
+import { probeSocks5 } from "./probe";
+import { parseSocks5hUrl } from "./socks-url";
+import { EgressLedger, KovoTransport, resolveTransport, type FlowName } from "./transport";
 
 export const CLOSED_SOCKS5_URL = "socks5h://127.0.0.1:1";
 

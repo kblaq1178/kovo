@@ -4,8 +4,8 @@
  * Uses NYM_SOCKS5_URL (default socks5h://127.0.0.1:1080) and IP_ECHO_URL.
  * Exit 0 = Live Nym Mixnet, 1 = not usable (Kovo would stop every request).
  */
-import { loadConfig } from "../src/lib/kovo/config.js";
-import { parseSocks5hUrl, probeSocks5, resolveTransport } from "../src/lib/kovo/transport/index.js";
+import { loadConfig } from "../src/lib/kovo/config";
+import { parseSocks5hUrl, probeSocks5, resolveTransport } from "../src/lib/kovo/transport/index";
 
 const config = loadConfig();
 const { host, port } = parseSocks5hUrl(config.nymSocks5Url);

@@ -13,8 +13,8 @@
  */
 import http from "node:http";
 import type net from "node:net";
-import { KovoConfigError, KovoFailClosedError } from "../lib/kovo/transport/index.js";
-import { createKovoClient, type KovoClient, type KovoClientOptions } from "../sdk/index.js";
+import { KovoConfigError, KovoFailClosedError } from "../lib/kovo/transport/index";
+import { createKovoClient, type KovoClient, type KovoClientOptions } from "../sdk/index";
 
 export const DEFAULT_PROXY_PORT = 8787;
 

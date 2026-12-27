@@ -1,6 +1,6 @@
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import type { IdentityWallet } from "./crypto/identity.js";
-import { addressFromPublicKey, deriveScalar, publicKeyOf, toHex, type Hex } from "./crypto/keys.js";
+import type { IdentityWallet } from "./crypto/identity";
+import { addressFromPublicKey, deriveScalar, publicKeyOf, toHex, type Hex } from "./crypto/keys";
 import {
   ERC5564_SCHEME_ID,
   checkStealthAddress,
@@ -8,7 +8,7 @@ import {
   deriveStealthKeys,
   encodeMetaAddress,
   generateStealthAddress,
-} from "./crypto/stealth.js";
+} from "./crypto/stealth";
 import { utf8ToBytes } from "@noble/hashes/utils";
 
 export type KovoMode = "direct" | "kovo";

@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { recoverMessageAddress } from "viem";
-import { identityFromPrivateKey, loadOrCreateIdentity, IDENTITY_FILE } from "../src/lib/kovo/crypto/identity.js";
-import { fromHex, toHex } from "../src/lib/kovo/crypto/keys.js";
-import { createSession, publicSession, revealSpendingKey } from "../src/lib/kovo/session.js";
+import { identityFromPrivateKey, loadOrCreateIdentity, IDENTITY_FILE } from "../src/lib/kovo/crypto/identity";
+import { fromHex, toHex } from "../src/lib/kovo/crypto/keys";
+import { createSession, publicSession, revealSpendingKey } from "../src/lib/kovo/session";
 
 const tmpDirs: string[] = [];
 function tmp(): string {

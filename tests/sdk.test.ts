@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bytesToHex } from "@noble/hashes/utils";
-import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity.js";
-import { fromHex } from "../src/lib/kovo/crypto/keys.js";
-import { createKovoClient, KovoFailClosedError, type KovoClient } from "../src/sdk/index.js";
-import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc.js";
+import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity";
+import { fromHex } from "../src/lib/kovo/crypto/keys";
+import { createKovoClient, KovoFailClosedError, type KovoClient } from "../src/sdk/index";
+import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
 const identity = identityFromPrivateKey(fromHex(`0x${"7c".repeat(32)}`));
 let bsc: MockBsc;

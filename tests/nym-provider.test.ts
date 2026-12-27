@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentProviders, type HarbourmasterService } from "../scripts/nym-provider.js";
+import { currentProviders, type HarbourmasterService } from "../scripts/nym-provider";
 
 const now = Date.parse("2026-12-27T19:00:00Z");
 const addr = (s: string) => `${s}1111111111.${s}2222222222@${s}3333333333`;

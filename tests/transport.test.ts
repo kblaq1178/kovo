@@ -1,7 +1,7 @@
 import http from "node:http";
 import net from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/lib/kovo/config.js";
+import { loadConfig } from "../src/lib/kovo/config";
 import {
   CLOSED_SOCKS5_URL,
   EgressLedger,
@@ -17,7 +17,7 @@ import {
   runFailClosedKillSwitch,
   type KillSwitchFlow,
   type TransportStatus,
-} from "../src/lib/kovo/transport/index.js";
+} from "../src/lib/kovo/transport/index";
 
 // A local destination that counts every request that reaches it.
 let server: http.Server;

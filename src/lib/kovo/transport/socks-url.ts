@@ -1,4 +1,4 @@
-import { KovoConfigError } from "./errors.js";
+import { KovoConfigError } from "./errors";
 
 export interface ParsedSocksUrl {
   url: string;

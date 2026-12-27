@@ -7,7 +7,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, randomBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { getAddress, recoverTypedDataAddress, type Address, type Hex } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
-import { CONTRACTS } from "./config.js";
+import { CONTRACTS } from "./config";
 
 export const X402_SCHEME = "eip712" as const;
 export const SETTLEMENT_NOTE = "Payments are signed but not settled.";

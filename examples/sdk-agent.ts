@@ -4,8 +4,8 @@
  * Uses .env / environment settings. With the default transport (nym) it needs a running,
  * verified Nym client; with KOVO_TRANSPORT=harness it uses the labelled local test hop.
  */
-import { loadDotEnv } from "../src/lib/kovo/config.js";
-import { createKovoClient, KovoFailClosedError } from "../src/sdk/index.js";
+import { loadDotEnv } from "../src/lib/kovo/dotenv";
+import { createKovoClient, KovoFailClosedError } from "../src/sdk/index";
 
 loadDotEnv();
 const kovo = createKovoClient({ mode: "kovo" });

@@ -5,8 +5,8 @@
  * broadcast anything.
  */
 import { keccak256, parseTransaction, recoverTransactionAddress, type Address, type Hex, type TransactionSerialized } from "viem";
-import { IDENTIFYING_HEADERS, isLoopbackAddress } from "./scrub.js";
-import { callerIpOf, type SimpleRequest, type SimpleResponse } from "./seller.js";
+import { IDENTIFYING_HEADERS, isLoopbackAddress } from "./scrub";
+import { callerIpOf, type SimpleRequest, type SimpleResponse } from "./seller";
 
 export const BEP322_PATH = "/api/v1/bep322";
 export const DRY_RUN_NOTE = "Signed dry run, not broadcast.";

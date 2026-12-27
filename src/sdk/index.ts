@@ -12,9 +12,9 @@
  * or not at all: if Nym is down or not verified, methods throw KovoFailClosedError.
  * Private keys are never returned.
  */
-import { loadConfig } from "../lib/kovo/config.js";
-import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity.js";
-import { startDemoServer, type DemoServer } from "../lib/kovo/demo-server.js";
+import { loadConfig } from "../lib/kovo/config";
+import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity";
+import { startDemoServer, type DemoServer } from "../lib/kovo/demo-server";
 import {
   assertReachableByExit,
   flowUrlsFromConfig,
@@ -23,14 +23,14 @@ import {
   runIdentityCheck,
   swapFlow,
   type FlowUrls,
-} from "../lib/kovo/flows.js";
-import { runPaidDataFlow } from "../lib/kovo/paid-data.js";
-import { runProofHarness as runProof, type ProofReport } from "../lib/kovo/proof.js";
-import { writeProofReport } from "../lib/kovo/proof-render.js";
-import { rpcCall } from "../lib/kovo/rpc.js";
-import { outboundHeaders } from "../lib/kovo/scrub.js";
-import { createSession, publicSession, type KovoMode, type KovoSession } from "../lib/kovo/session.js";
-import type { SwapParams } from "../lib/kovo/swap.js";
+} from "../lib/kovo/flows";
+import { runPaidDataFlow } from "../lib/kovo/paid-data";
+import { runProofHarness as runProof, type ProofReport } from "../lib/kovo/proof";
+import { writeProofReport } from "../lib/kovo/proof-render";
+import { rpcCall } from "../lib/kovo/rpc";
+import { outboundHeaders } from "../lib/kovo/scrub";
+import { createSession, publicSession, type KovoMode, type KovoSession } from "../lib/kovo/session";
+import type { SwapParams } from "../lib/kovo/swap";
 import {
   KovoTransport,
   LocalMixnetHarness,
@@ -39,10 +39,10 @@ import {
   type ResolvedTransport,
   type TransportSelection,
   type TransportStatus,
-} from "../lib/kovo/transport/index.js";
-import { prepareCompliantFunding as simulateFunding } from "../privacy/privacy-pools.js";
+} from "../lib/kovo/transport/index";
+import { prepareCompliantFunding as simulateFunding } from "../privacy/privacy-pools";
 
-export { KovoFailClosedError, KovoConfigError } from "../lib/kovo/transport/index.js";
+export { KovoFailClosedError, KovoConfigError } from "../lib/kovo/transport/index";
 export { writeProofReport };
 export type { ProofReport, SwapParams, TransportStatus };
 

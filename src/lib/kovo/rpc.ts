@@ -1,9 +1,9 @@
 /** BSC JSON-RPC over the selected transport. In Kovo mode it never falls back to direct HTTP. */
 import { decodeFunctionResult, encodeFunctionData, formatEther, getAddress, parseAbi, type Address, type Hex } from "viem";
-import { CONTRACTS } from "./config.js";
-import { outboundHeaders, type AgentContext } from "./scrub.js";
-import type { KovoMode } from "./session.js";
-import type { FlowName, KovoTransport } from "./transport/index.js";
+import { CONTRACTS } from "./config";
+import { outboundHeaders, type AgentContext } from "./scrub";
+import type { KovoMode } from "./session";
+import type { FlowName, KovoTransport } from "./transport/index";
 
 /** Response header a mock/test JSON-RPC node sets so reports can never present its data as live. */
 export const MOCK_CHAIN_HEADER = "x-kovo-mock-chain";

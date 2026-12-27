@@ -9,13 +9,13 @@
  * Each flow's egress IP is measured once, after the flow, through the same transport.
  */
 import type { Address } from "viem";
-import { identityFromPrivateKey, type IdentityWallet } from "./crypto/identity.js";
-import { randomPrivateKey } from "./crypto/keys.js";
-import { runPaidDataFlow, type PaidDataResult } from "./paid-data.js";
-import { readChainSnapshot, quotePancakeV2, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc.js";
-import { isLoopbackAddress } from "./scrub.js";
-import { createSession, publicSession, type KovoMode, type KovoSession } from "./session.js";
-import { runSwapDryRun, type SwapParams, type SwapResult } from "./swap.js";
+import { identityFromPrivateKey, type IdentityWallet } from "./crypto/identity";
+import { randomPrivateKey } from "./crypto/keys";
+import { runPaidDataFlow, type PaidDataResult } from "./paid-data";
+import { readChainSnapshot, quotePancakeV2, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc";
+import { isLoopbackAddress } from "./scrub";
+import { createSession, publicSession, type KovoMode, type KovoSession } from "./session";
+import { runSwapDryRun, type SwapParams, type SwapResult } from "./swap";
 import {
   KovoConfigError,
   KovoFailClosedError,
@@ -24,8 +24,8 @@ import {
   type KillSwitchFlow,
   type KovoTransport,
   type Route,
-} from "./transport/index.js";
-import { CONTRACTS } from "./config.js";
+} from "./transport/index";
+import { CONTRACTS } from "./config";
 import { getAddress } from "viem";
 
 export interface FlowUrls {

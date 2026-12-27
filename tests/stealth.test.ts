@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { privateKeyToAccount } from "viem/accounts";
-import { toHex, addressFromPublicKey, publicKeyOf, fromHex } from "../src/lib/kovo/crypto/keys.js";
+import { toHex, addressFromPublicKey, publicKeyOf, fromHex } from "../src/lib/kovo/crypto/keys";
 import {
   checkStealthAddress,
   computeStealthKey,
@@ -10,7 +10,7 @@ import {
   encodeMetaAddress,
   generateStealthAddress,
   parseMetaAddress,
-} from "../src/lib/kovo/crypto/stealth.js";
+} from "../src/lib/kovo/crypto/stealth";
 
 const identityKey = fromHex("0x" + "11".repeat(32));
 const keys = deriveStealthKeys(identityKey);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IDENTIFYING_HEADERS, METADATA_HEADERS, outboundHeaders, scrubHeaders } from "../src/lib/kovo/scrub.js";
+import { IDENTIFYING_HEADERS, METADATA_HEADERS, outboundHeaders, scrubHeaders } from "../src/lib/kovo/scrub";
 
 describe("metadata scrubbing", () => {
   const all = [...IDENTIFYING_HEADERS, ...METADATA_HEADERS];

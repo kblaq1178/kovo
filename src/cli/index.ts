@@ -12,14 +12,15 @@
  *
  * Add --json to status, stealth, run, or identity for machine-readable output.
  */
-import { loadConfig, loadDotEnv } from "../lib/kovo/config.js";
-import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity.js";
-import { isLoopbackAddress } from "../lib/kovo/scrub.js";
-import { createSession, publicSession, revealSpendingKey } from "../lib/kovo/session.js";
-import { writeProofReport } from "../lib/kovo/proof-render.js";
-import { resolveTransportFromConfig, KovoFailClosedError } from "../lib/kovo/transport/index.js";
-import { createKovoClient } from "../sdk/index.js";
-import { DEFAULT_PROXY_PORT, startLocalProxy } from "../proxy/server.js";
+import { loadConfig } from "../lib/kovo/config";
+import { loadDotEnv } from "../lib/kovo/dotenv";
+import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity";
+import { isLoopbackAddress } from "../lib/kovo/scrub";
+import { createSession, publicSession, revealSpendingKey } from "../lib/kovo/session";
+import { writeProofReport } from "../lib/kovo/proof-render";
+import { resolveTransportFromConfig, KovoFailClosedError } from "../lib/kovo/transport/index";
+import { createKovoClient } from "../sdk/index";
+import { DEFAULT_PROXY_PORT, startLocalProxy } from "../proxy/server";
 
 interface Args {
   command: string;

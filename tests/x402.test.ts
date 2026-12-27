@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
-import { AlphaSeller, ALPHA_PATH, ALPHA_DESCRIPTION, ALPHA_REASON } from "../src/lib/kovo/seller.js";
-import { validateChallenge } from "../src/lib/kovo/paid-data.js";
+import { AlphaSeller, ALPHA_PATH, ALPHA_DESCRIPTION, ALPHA_REASON } from "../src/lib/kovo/seller";
+import { validateChallenge } from "../src/lib/kovo/paid-data";
 import {
   AUTHORIZATION_FIELDS,
   decodeHeaderJson,
   encodeHeaderJson,
   signPayment,
   type PaymentChallenge,
-} from "../src/lib/kovo/x402.js";
+} from "../src/lib/kovo/x402";
 
 const payer = privateKeyToAccount(`0x${"42".repeat(32)}`);
 const other = privateKeyToAccount(`0x${"43".repeat(32)}`);

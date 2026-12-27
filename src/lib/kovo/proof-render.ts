@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { bytesToHex } from "@noble/hashes/utils";
-import { isLoopbackAddress } from "./scrub.js";
-import type { Check, LatencyStats, ProofReport } from "./proof.js";
+import { isLoopbackAddress } from "./scrub";
+import type { Check, LatencyStats, ProofReport } from "./proof";
 
 const esc = (s: unknown) => String(s ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 const row = (cells: unknown[]) => `| ${cells.map(esc).join(" | ")} |`;
@@ -186,7 +186,8 @@ export function reportKind(r: ProofReport): ReportKind {
 
 export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[] } = {}) {
   const kind = reportKind(r);
-  const dir = path.resolve(opts.outDir ?? path.join(opts.reportsDir ?? "reports", kind));
+  // Runtime output folder (CLI only), not a bundled asset.
+  const dir = path.resolve(/* turbopackIgnore: true */ opts.outDir ?? path.join(opts.reportsDir ?? "reports", kind));
   const parts = dir.split(/[\\/]+/);
   if (kind !== "live-nym" && parts.includes("live-nym")) throw new Error("Refusing to write a harness report into a live-nym folder.");
   if (kind === "live-nym" && parts.includes("harness")) throw new Error("Refusing to write a live Nym report into a harness folder.");
@@ -196,7 +197,7 @@ export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; ou
   assertNoSecrets(json, opts.secrets ?? []);
   fs.mkdirSync(dir, { recursive: true });
   const stamp = r.generatedAt.replace(/[:.]/g, "-");
-  const base = path.join(dir, `kovo-proof-${kind}-${stamp}`);
+  const base = path.join(/* turbopackIgnore: true */ dir, `kovo-proof-${kind}-${stamp}`);
   fs.writeFileSync(`${base}.md`, md);
   fs.writeFileSync(`${base}.json`, json);
   return { kind, markdownPath: `${base}.md`, jsonPath: `${base}.json` };

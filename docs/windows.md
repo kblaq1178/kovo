@@ -214,6 +214,34 @@ For quicker local tests with the harness, you can lower its simulated delay:
 $env:KOVO_HARNESS_LATENCY_MS = "0"
 ```
 
+## Run the website
+
+Build once, then start it. It listens on `http://localhost:3000`.
+
+```powershell
+npm run build
+```
+```powershell
+npm run start
+```
+
+For development with live reload:
+
+```powershell
+npm run dev
+```
+
+By default the website uses live Nym, like the rest of Kovo. If the Nym client is not running,
+the page says so and every Kovo-mode request is stopped. To show the demo without Nym, as the
+hosted demo does, select the test connection explicitly before starting:
+
+```powershell
+$env:KOVO_TRANSPORT = "harness"
+```
+
+The page then labels itself "Local test connection, not Nym" and never claims a Nym exit IP.
+If the website is served from a public address, set `KOVO_PUBLIC_BASE_URL` to that address.
+
 ## Proof report
 
 Runs the three tasks without and with Kovo (three times each by default), the lost-connection

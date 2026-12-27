@@ -139,6 +139,7 @@ export class LocalMixnetHarness {
         const simulatedLatencyMs = this.pickLatency();
         const record: HarnessConnect = { host, port, addressType, at: new Date().toISOString(), simulatedLatencyMs, outcome: "failed" };
         this.connects.push(record);
+        if (this.connects.length > 2000) this.connects.splice(0, this.connects.length - 2000); // long-running servers
         setTimeout(() => {
           if (client.destroyed) return;
           const upstream = net.connect({ host, port });

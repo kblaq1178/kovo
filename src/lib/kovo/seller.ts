@@ -5,7 +5,7 @@
 import { keccak_256 } from "@noble/hashes/sha3";
 import { randomBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
-import { IDENTIFYING_HEADERS, isLoopbackAddress } from "./scrub.js";
+import { IDENTIFYING_HEADERS, isLoopbackAddress } from "./scrub";
 import {
   AUTHORIZATION_FIELDS,
   DEMO_ALPHA_PRICE,
@@ -19,7 +19,7 @@ import {
   type PaymentAuthorization,
   type PaymentChallenge,
   type PaymentTerms,
-} from "./x402.js";
+} from "./x402";
 
 export interface SimpleRequest {
   method: string;

@@ -11,11 +11,11 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { SocksProxyAgent } from "socks-proxy-agent";
-import { KovoFailClosedError, type FailClosedReason } from "./errors.js";
-import { LocalMixnetHarness } from "./harness.js";
-import { rawRequest, type HttpRequestInit, type HttpResponse } from "./http.js";
-import { probeSocks5 } from "./probe.js";
-import { parseSocks5hUrl } from "./socks-url.js";
+import { KovoFailClosedError, type FailClosedReason } from "./errors";
+import { LocalMixnetHarness } from "./harness";
+import { rawRequest, type HttpRequestInit, type HttpResponse } from "./http";
+import { probeSocks5 } from "./probe";
+import { parseSocks5hUrl } from "./socks-url";
 
 export type FlowName = "paid-data" | "rpc" | "swap";
 export type TransportSelection = "nym" | "harness";

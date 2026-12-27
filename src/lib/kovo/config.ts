@@ -1,19 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
 
-/**
- * Loads `.env` from the current folder into process.env, if it exists. Variables already set
- * in the environment win. Used by the CLI and examples; the SDK itself never reads files
- * unless asked.
- */
-export function loadDotEnv(file = ".env"): boolean {
-  const p = path.resolve(file);
-  if (!fs.existsSync(p)) return false;
-  const before = { ...process.env };
-  process.loadEnvFile(p);
-  for (const [k, v] of Object.entries(before)) process.env[k] = v;
-  return true;
-}
+/** Environment variables as plain strings (process.env, or a test map). */
+export type EnvMap = Record<string, string | undefined>;
 
 export interface KovoConfig {
   nymSocks5Url: string;
@@ -36,12 +24,12 @@ export interface KovoConfig {
   dataDir: string;
 }
 
-function str(env: NodeJS.ProcessEnv, key: string): string | undefined {
+function str(env: EnvMap, key: string): string | undefined {
   const v = env[key];
   return v === undefined || v.trim() === "" ? undefined : v.trim();
 }
 
-function flag(env: NodeJS.ProcessEnv, key: string): boolean {
+function flag(env: EnvMap, key: string): boolean {
   return str(env, key) === "1" || str(env, key)?.toLowerCase() === "true";
 }
 
@@ -62,7 +50,7 @@ function parseLatency(v: string | undefined): [number, number] {
 }
 
 /** Reads Kovo settings from the environment, applying the documented defaults. */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): KovoConfig {
+export function loadConfig(env: EnvMap = process.env): KovoConfig {
   return {
     nymSocks5Url: str(env, "NYM_SOCKS5_URL") ?? "socks5h://127.0.0.1:1080",
     transport: parseTransport(str(env, "KOVO_TRANSPORT")),
@@ -79,7 +67,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): KovoConfig {
     challengeMacKey: str(env, "KOVO_CHALLENGE_MAC_KEY"),
     bep322Live: flag(env, "KOVO_BEP322_LIVE"),
     bep322RpcUrl: str(env, "BEP322_RPC_URL") ?? "https://rpc.48.club",
-    dataDir: path.resolve(str(env, "KOVO_DATA_DIR") ?? "data"),
+    // Runtime folder for the identity file, not a bundled asset.
+    dataDir: path.resolve(/* turbopackIgnore: true */ str(env, "KOVO_DATA_DIR") ?? "data"),
   };
 }
 

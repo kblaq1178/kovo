@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { decodeFunctionData, getAddress, parseTransaction, keccak256, type Hex, type TransactionSerialized } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity.js";
-import { fromHex } from "../src/lib/kovo/crypto/keys.js";
-import { startDemoServer, type DemoServer } from "../src/lib/kovo/demo-server.js";
-import { Bep322Simulator } from "../src/lib/kovo/bep322.js";
-import { killSwitchFlows, runComparison, runIdentityCheck, runThreeFlows, type FlowUrls } from "../src/lib/kovo/flows.js";
-import { PANCAKE_V2_ROUTER_ABI } from "../src/lib/kovo/rpc.js";
-import { createSession } from "../src/lib/kovo/session.js";
-import { prepareCompliantFunding, verifyMerkleProof } from "../src/privacy/privacy-pools.js";
+import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity";
+import { fromHex } from "../src/lib/kovo/crypto/keys";
+import { startDemoServer, type DemoServer } from "../src/lib/kovo/demo-server";
+import { Bep322Simulator } from "../src/lib/kovo/bep322";
+import { killSwitchFlows, runComparison, runIdentityCheck, runThreeFlows, type FlowUrls } from "../src/lib/kovo/flows";
+import { PANCAKE_V2_ROUTER_ABI } from "../src/lib/kovo/rpc";
+import { createSession } from "../src/lib/kovo/session";
+import { prepareCompliantFunding, verifyMerkleProof } from "../src/privacy/privacy-pools";
 import {
   KovoFailClosedError,
   KovoTransport,
@@ -16,8 +16,8 @@ import {
   resolveTransport,
   runFailClosedKillSwitch,
   type TransportStatus,
-} from "../src/lib/kovo/transport/index.js";
-import { QUOTE_OUT, startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc.js";
+} from "../src/lib/kovo/transport/index";
+import { QUOTE_OUT, startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
 const identity = identityFromPrivateKey(fromHex(`0x${"5a".repeat(32)}`));
 let demo: DemoServer;

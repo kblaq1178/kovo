@@ -8,9 +8,9 @@ import {
   type TransactionSerialized,
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
-import { CONTRACTS } from "./config.js";
-import { CAKE_MAINNET, PANCAKE_V2_ROUTER_ABI, RpcError, quotePancakeV2, rpcCall, rpcCallFull, type RpcContext } from "./rpc.js";
-import type { DryRunResult, SubmissionObservation } from "./bep322.js";
+import { CONTRACTS } from "./config";
+import { CAKE_MAINNET, PANCAKE_V2_ROUTER_ABI, RpcError, quotePancakeV2, rpcCall, rpcCallFull, type RpcContext } from "./rpc";
+import type { DryRunResult, SubmissionObservation } from "./bep322";
 
 export const SWAP_FALLBACK_GAS = 300_000n;
 const OVERRIDE_BALANCE = 10n ** 20n; // 100 BNB, simulation only

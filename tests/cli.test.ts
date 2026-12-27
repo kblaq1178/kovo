@@ -4,19 +4,19 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { privateKeyToAccount } from "viem/accounts";
-import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc.js";
+import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
 const BIN = path.resolve("bin/kovo.mjs");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kovo-cli-"));
 let bsc: MockBsc;
 let echo: Awaited<ReturnType<typeof startEcho>>;
-let env: NodeJS.ProcessEnv;
+let env: Record<string, string | undefined>;
 
 interface Result { code: number | null; stdout: string; stderr: string }
 
-function kovo(args: string[], extra: NodeJS.ProcessEnv = {}, opts: { untilStdout?: RegExp; then?: (out: string) => Promise<void> } = {}): Promise<Result> {
+function kovo(args: string[], extra: Record<string, string | undefined> = {}, opts: { untilStdout?: RegExp; then?: (out: string) => Promise<void> } = {}): Promise<Result> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [BIN, ...args], { cwd: tmp, env: { ...env, ...extra } });
+    const child = spawn(process.execPath, [BIN, ...args], { cwd: tmp, env: { ...env, ...extra } as NodeJS.ProcessEnv });
     let stdout = "";
     let stderr = "";
     let triggered = false;
@@ -37,7 +37,7 @@ beforeAll(async () => {
   bsc = await startMockBsc();
   echo = await startEcho();
   const lh = (u: string) => u.replace("127.0.0.1", "localhost");
-  const base = { ...process.env };
+  const base: Record<string, string | undefined> = { ...process.env };
   for (const k of Object.keys(base)) if (k.startsWith("KOVO_") || k.startsWith("NYM_") || k.startsWith("BSC_") || k === "NODE_USE_ENV_PROXY") delete base[k];
   env = {
     ...base,

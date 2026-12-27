@@ -1,7 +1,7 @@
 import http from "node:http";
 import type net from "node:net";
 import { decodeFunctionData, encodeFunctionResult, toFunctionSelector, type Hex } from "viem";
-import { PANCAKE_V2_ROUTER_ABI } from "../../src/lib/kovo/rpc.js";
+import { PANCAKE_V2_ROUTER_ABI } from "../../src/lib/kovo/rpc";
 
 export const QUOTE_OUT = 123_456_789_000_000_000n;
 const GET_AMOUNTS = toFunctionSelector("getAmountsOut(uint256,address[])");

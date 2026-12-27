@@ -25,7 +25,7 @@ import {
   randomPrivateKey,
   toHex,
   type Hex,
-} from "./keys.js";
+} from "./keys";
 
 export const ERC5564_SCHEME_ID = 1;
 /** Chain prefix used in Kovo meta-addresses, per ERC-5564's `st:<chain>:0x...` format. */

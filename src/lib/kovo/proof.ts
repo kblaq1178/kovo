@@ -7,10 +7,10 @@
  * Appendix: identity and funding. Then limits.
  * Every value comes from what the run measured. The report never contains private keys.
  */
-import type { IdentityWallet } from "./crypto/identity.js";
-import { killSwitchFlows, runComparison, type ComparisonRow, type FlowRun, type FlowUrls } from "./flows.js";
-import { SCRUBBED_HEADERS } from "./scrub.js";
-import { prepareCompliantFunding, type SimulatedFundingReceipt } from "../../privacy/privacy-pools.js";
+import type { IdentityWallet } from "./crypto/identity";
+import { killSwitchFlows, runComparison, type ComparisonRow, type FlowRun, type FlowUrls } from "./flows";
+import { SCRUBBED_HEADERS } from "./scrub";
+import { prepareCompliantFunding, type SimulatedFundingReceipt } from "../../privacy/privacy-pools";
 import {
   runFailClosedKillSwitch,
   type EgressRecord,
@@ -19,7 +19,7 @@ import {
   type KillSwitchResult,
   type KovoTransport,
   type TransportStatus,
-} from "./transport/index.js";
+} from "./transport/index";
 
 export const FLOW_NAMES: FlowName[] = ["paid-data", "rpc", "swap"];
 export const FLOW_TASKS: Record<FlowName, string> = {

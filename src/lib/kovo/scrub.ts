@@ -4,7 +4,7 @@
  * Direct mode sends what a typical agent HTTP client sends: identifying headers and the
  * optional x402 metadata (resource_url, description, reason). Kovo mode removes them all.
  */
-import type { KovoMode } from "./session.js";
+import type { KovoMode } from "./session";
 
 export const IDENTIFYING_HEADERS = [
   "user-agent",

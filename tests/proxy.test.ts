@@ -1,10 +1,10 @@
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity.js";
-import { fromHex } from "../src/lib/kovo/crypto/keys.js";
-import { startLocalProxy, type RunningProxy } from "../src/proxy/server.js";
-import { createKovoClient } from "../src/sdk/index.js";
-import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc.js";
+import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity";
+import { fromHex } from "../src/lib/kovo/crypto/keys";
+import { startLocalProxy, type RunningProxy } from "../src/proxy/server";
+import { createKovoClient } from "../src/sdk/index";
+import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
 const identity = identityFromPrivateKey(fromHex(`0x${"8d".repeat(32)}`));
 let bsc: MockBsc;

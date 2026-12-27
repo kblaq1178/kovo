@@ -4,8 +4,8 @@
  */
 import http from "node:http";
 import type net from "node:net";
-import { BEP322_PATH, Bep322Simulator } from "./bep322.js";
-import { ALPHA_PATH, AlphaSeller, type SimpleRequest, type SimpleResponse } from "./seller.js";
+import { BEP322_PATH, Bep322Simulator } from "./bep322";
+import { ALPHA_PATH, AlphaSeller, type SimpleRequest, type SimpleResponse } from "./seller";
 
 export interface DemoServer {
   baseUrl: string;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { addressFromPublicKey, fromHex, publicKeyOf, randomPrivateKey, toHex, type Hex } from "./keys.js";
+import { addressFromPublicKey, fromHex, publicKeyOf, randomPrivateKey, toHex, type Hex } from "./keys";
 
 export const IDENTITY_FILE = "kovo-identity.json";
 

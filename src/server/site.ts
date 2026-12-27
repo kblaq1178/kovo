@@ -1,0 +1,248 @@
+/**
+ * Server-side state and actions for the website's API routes.
+ * One seller and one BEP-322 simulator per server process; one transport resolution, refreshed
+ * when it is not usable; a fresh request ledger for every run.
+ */
+import { loadConfig, type KovoConfig } from "../lib/kovo/config";
+import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity";
+import { Bep322Simulator } from "../lib/kovo/bep322";
+import { AlphaSeller } from "../lib/kovo/seller";
+import { killSwitchFlows, runComparison, runThreeFlows, type ComparisonRow, type FlowRun, type FlowUrls } from "../lib/kovo/flows";
+import { runProofHarness, type ProofReport } from "../lib/kovo/proof";
+import { renderProofMarkdown, reportToJson } from "../lib/kovo/proof-render";
+import { isLoopbackAddress } from "../lib/kovo/scrub";
+import { createSession, publicSession, type KovoSession } from "../lib/kovo/session";
+import {
+  EgressLedger,
+  KovoTransport,
+  LocalMixnetHarness,
+  resolveTransport,
+  runFailClosedKillSwitch,
+  type KillSwitchResult,
+  type ResolvedTransport,
+  type TransportStatus,
+} from "../lib/kovo/transport";
+
+interface SiteState {
+  seller?: AlphaSeller;
+  simulator?: Bep322Simulator;
+  identity?: IdentityWallet;
+  resolved?: { r: ResolvedTransport; at: number; key: string };
+  latest?: { snapshot: DemoSnapshot; at: number };
+  running?: Promise<DemoSnapshot>;
+  reportBusy?: boolean;
+}
+const g = globalThis as typeof globalThis & { __kovoSite?: SiteState };
+const state: SiteState = (g.__kovoSite ??= {});
+
+export class SiteError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export const config = (): KovoConfig => loadConfig();
+
+export function seller(): AlphaSeller {
+  return (state.seller ??= new AlphaSeller({ macKey: config().challengeMacKey }));
+}
+export function simulator(): Bep322Simulator {
+  return (state.simulator ??= new Bep322Simulator());
+}
+export function identity(): IdentityWallet {
+  return (state.identity ??= loadOrCreateIdentity(config().dataDir));
+}
+
+/**
+ * The origin Flows 1 and 3 call back to. KOVO_PUBLIC_BASE_URL wins. Otherwise the request's own
+ * origin, accepted only when it is loopback or the configured KOVO_BASE_URL, so a forged Host
+ * header cannot make the server send requests elsewhere.
+ */
+export function originFor(request: Request): string {
+  const c = config();
+  if (c.publicBaseUrl) return c.publicBaseUrl.replace(/\/+$/, "");
+  const u = new URL(request.url);
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const allowed = host === "localhost" || isLoopbackAddress(host) || u.host === new URL(c.baseUrl).host;
+  if (!allowed) throw new SiteError(400, "This server only runs the demo for its own address. Set KOVO_PUBLIC_BASE_URL.");
+  return u.origin;
+}
+
+export function flowUrlsFor(origin: string): FlowUrls {
+  const c = config();
+  return {
+    alphaUrl: c.alphaUrl ?? `${origin}/api/v1/alpha`,
+    bep322Url: c.bep322Url ?? `${origin}/api/v1/bep322`,
+    rpcUrl: c.bscRpcUrl,
+    testnetRpcUrl: c.bscTestnetRpcUrl,
+    ipEchoUrl: c.ipEchoUrl,
+  };
+}
+
+/** Resolves the transport once; re-checks after 20 s when it is not usable, after 5 min otherwise. */
+export async function transportStatus(force = false): Promise<ResolvedTransport> {
+  const c = config();
+  const key = `${c.transport}|${c.nymSocks5Url}|${c.requireLiveNym}|${c.ipEchoUrl}`;
+  const now = Date.now();
+  const cur = state.resolved;
+  const fresh = cur && cur.key === key && now - cur.at < (cur.r.status.usable ? 300_000 : 20_000);
+  if (cur && fresh && !force) return cur.r;
+  const r = await resolveTransport({
+    selection: c.transport,
+    socks5Url: c.nymSocks5Url,
+    requireLiveNym: c.requireLiveNym,
+    ipEchoUrl: c.ipEchoUrl,
+    harness: cur?.r.harness ?? (c.transport === "harness" ? new LocalMixnetHarness({ latencyMs: c.harnessLatencyMs }) : undefined),
+  });
+  state.resolved = { r, at: now, key };
+  return r;
+}
+
+export function publicStatus(s: TransportStatus) {
+  return {
+    state: s.state,
+    label: s.label,
+    usable: s.usable,
+    claimsNymExit: s.claimsNymExit,
+    detail: s.detail,
+    directIp: s.directIp,
+    exitIp: s.exitIp,
+  };
+}
+
+// ---------- Demo snapshot (what the page shows) ----------
+
+export interface SideView {
+  ok: { paidData: boolean; rpc: boolean; swap: boolean };
+  refused: boolean;
+  error: string | null;
+  wallet: string;
+  seller: { payer: string | null; callerIp: string | null; resourceUrl: string | null; description: string | null; reason: string | null; headers: string[]; authorizationFields: string[] } | null;
+  swapSigner: string | null;
+  egressIp: string | null;
+  blockNumber: number | null;
+}
+
+export interface DemoSnapshot {
+  ranAt: string;
+  transport: ReturnType<typeof publicStatus>;
+  mockChainData: boolean;
+  identity: string;
+  session: ReturnType<typeof publicSession>;
+  direct: SideView;
+  kovo: SideView;
+  changes: ComparisonRow[];
+}
+
+function side(run: FlowRun): SideView {
+  const paid = run.outcomes["paid-data"];
+  const obs = paid.data?.sellerObserved ?? null;
+  const refused = (["paid-data", "rpc", "swap"] as const).some((f) => run.outcomes[f].refused);
+  const firstError = (["paid-data", "rpc", "swap"] as const).map((f) => run.outcomes[f].error).find(Boolean) ?? null;
+  return {
+    ok: { paidData: paid.ok, rpc: run.outcomes.rpc.ok, swap: run.outcomes.swap.ok },
+    refused,
+    error: firstError,
+    wallet: run.walletUsed,
+    seller: obs
+      ? {
+          payer: obs.payer,
+          callerIp: obs.callerIp,
+          resourceUrl: obs.resourceUrl,
+          description: obs.description,
+          reason: obs.reason,
+          headers: Object.keys(obs.identifyingHeaders).sort(),
+          authorizationFields: obs.authorizationFields,
+        }
+      : null,
+    swapSigner: run.outcomes.swap.data?.signedTx.recoveredSigner ?? null,
+    egressIp: run.outcomes.rpc.egressIp ?? run.outcomes["paid-data"].egressIp,
+    blockNumber: run.outcomes.rpc.data?.mainnet.blockNumber ?? null,
+  };
+}
+
+async function freshRun(origin: string): Promise<DemoSnapshot> {
+  const r = await transportStatus();
+  const direct = new KovoTransport({ mode: "direct", status: {} as TransportStatus, ledger: new EgressLedger() });
+  const kovo = new KovoTransport({ mode: "kovo", status: r.status, ledger: new EgressLedger() });
+  let session: KovoSession | null = null;
+  const cmp = await runComparison({
+    identity: identity(),
+    direct,
+    kovo,
+    urls: flowUrlsFor(origin),
+    onSession: (s) => {
+      if (s.mode === "kovo") session = s;
+    },
+  });
+  return {
+    ranAt: new Date().toISOString(),
+    transport: publicStatus(r.status),
+    mockChainData: direct.ledger.mockChainResponses + kovo.ledger.mockChainResponses > 0,
+    identity: identity().address,
+    session: publicSession(session!),
+    direct: side(cmp.direct),
+    kovo: side(cmp.kovo),
+    changes: cmp.changes,
+  };
+}
+
+/** Runs the three tasks without and with Kovo. Concurrent callers share one run. */
+export async function runDemo(origin: string, opts: { fresh?: boolean } = {}): Promise<DemoSnapshot> {
+  if (!opts.fresh && state.latest && Date.now() - state.latest.at < 600_000) return state.latest.snapshot;
+  if (state.running) return state.running;
+  state.running = freshRun(origin)
+    .then((snapshot) => {
+      state.latest = { snapshot, at: Date.now() };
+      return snapshot;
+    })
+    .finally(() => {
+      state.running = undefined;
+    });
+  return state.running;
+}
+
+/** One mode only (for API callers that want just Direct or just Kovo). */
+export async function runMode(origin: string, mode: "direct" | "kovo") {
+  const r = mode === "kovo" ? await transportStatus() : null;
+  const t = new KovoTransport({ mode, status: (r?.status ?? {}) as TransportStatus, ledger: new EgressLedger() });
+  const run = await runThreeFlows({ transport: t, session: createSession({ mode, identity: identity() }), urls: flowUrlsFor(origin) });
+  return { mode, transport: r ? publicStatus(r.status) : { state: "direct", label: "Direct (no proxy)" }, mockChainData: t.ledger.mockChainResponses > 0, run: side(run), session: run.session };
+}
+
+export async function lostConnection(origin: string): Promise<KillSwitchResult> {
+  return runFailClosedKillSwitch(killSwitchFlows(flowUrlsFor(origin)), { ipEchoUrl: config().ipEchoUrl });
+}
+
+export async function generateReport(origin: string, samples = 3): Promise<{ report: ProofReport; markdown: string; json: string; fileBase: string }> {
+  if (state.reportBusy) throw new SiteError(429, "A report is already being generated. Try again in a minute.");
+  state.reportBusy = true;
+  try {
+    const r = await transportStatus();
+    if (!r.status.usable) throw new SiteError(503, `Kovo stopped every request (${r.status.label}), so there is nothing to report yet.`);
+    const report = await runProofHarness({
+      identity: identity(),
+      direct: new KovoTransport({ mode: "direct", status: {} as TransportStatus, ledger: new EgressLedger() }),
+      kovo: new KovoTransport({ mode: "kovo", status: r.status, ledger: new EgressLedger() }),
+      urls: flowUrlsFor(origin),
+      samples,
+      harnessConnects: r.harness?.connects ?? null,
+    });
+    const fileBase = `kovo-proof-${report.transport.state}-${report.generatedAt.replace(/[:.]/g, "-")}`;
+    return { report, markdown: renderProofMarkdown(report), json: reportToJson(report), fileBase };
+  } finally {
+    state.reportBusy = false;
+  }
+}
+
+export function identityView() {
+  const id = identity();
+  return publicIdentity(id);
+}
+
+/** Converts thrown errors into JSON responses; never leaks stack traces. */
+export function errorResponse(e: unknown): Response {
+  if (e instanceof SiteError) return Response.json({ error: e.message }, { status: e.status });
+  const err = e as Error;
+  return Response.json({ error: err.name === "KovoFailClosedError" ? err.message : "Something went wrong running the demo.", name: err.name }, { status: err.name === "KovoFailClosedError" ? 503 : 500 });
+}
