@@ -33,5 +33,12 @@ Never drop, downgrade, or describe any of the three as minor. Kovo fails closed.
   live Nym is actually attached.
 - Label every simulated part (Local Mixnet Proxy Harness, signed-not-settled payments, signed dry-run trades).
 
+## Transport
+- `KOVO_TRANSPORT=nym` (default): Kovo-mode requests go only through a verified live Nym client.
+  If the proxy is down or not verified, every request is stopped. Never fall back to the harness
+  or to a direct connection.
+- `KOVO_TRANSPORT=harness`: the Local Mixnet Proxy Harness, only when explicitly set, always
+  labelled, never described as hiding the IP. Refused when `KOVO_REQUIRE_LIVE_NYM=1`.
+
 ## Process
 - Build in the milestones of the spec, one at a time, and stop for review after each.

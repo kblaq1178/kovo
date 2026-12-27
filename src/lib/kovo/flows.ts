@@ -1,0 +1,274 @@
+/**
+ * The three protected tasks, run the same way in Direct and Kovo mode:
+ *   1. paid-data: x402/B402 paid signal
+ *   2. rpc:       ERC-8004 identity reads and chain state on BSC mainnet + testnet, PancakeSwap quote
+ *   3. swap:      PancakeSwap V2 trade, simulated, signed, BEP-322 dry-run submission
+ * Each flow's egress IP is measured once, after the flow, through the same transport.
+ */
+import type { Address } from "viem";
+import { identityFromPrivateKey, type IdentityWallet } from "./crypto/identity.js";
+import { randomPrivateKey } from "./crypto/keys.js";
+import { runPaidDataFlow, type PaidDataResult } from "./paid-data.js";
+import { readIdentitySnapshot, quotePancakeV2, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc.js";
+import { isLoopbackAddress } from "./scrub.js";
+import { createSession, publicSession, type KovoMode, type KovoSession } from "./session.js";
+import { runSwapDryRun, type SwapParams, type SwapResult } from "./swap.js";
+import {
+  KovoConfigError,
+  KovoFailClosedError,
+  measureEgressIp,
+  type FlowName,
+  type KillSwitchFlow,
+  type KovoTransport,
+  type Route,
+} from "./transport/index.js";
+import { CONTRACTS } from "./config.js";
+import { getAddress } from "viem";
+
+export interface FlowUrls {
+  alphaUrl: string;
+  rpcUrl: string;
+  testnetRpcUrl: string;
+  bep322Url: string;
+  ipEchoUrl: string;
+}
+
+export interface RpcFlowResult {
+  ok: boolean;
+  mainnet: ChainSnapshot;
+  testnet: ChainSnapshot;
+  quote: PancakeQuote;
+  failure: string | null;
+}
+
+export interface FlowContext {
+  transport: KovoTransport;
+  session: KovoSession;
+  urls: FlowUrls;
+  swapParams?: SwapParams;
+}
+
+/** A remote Nym exit cannot reach this machine's loopback address. */
+export function assertReachableByExit(t: KovoTransport, url: string): void {
+  if (t.mode !== "kovo" || t.status.state !== "live-nym") return;
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+  if (host === "localhost" || isLoopbackAddress(host) || host === "0.0.0.0") {
+    throw new KovoConfigError(
+      `${url} is a loopback address, which a remote Nym exit cannot reach. Set KOVO_PUBLIC_BASE_URL (or KOVO_ALPHA_URL / KOVO_BEP322_URL) to a public URL.`,
+    );
+  }
+}
+
+function rpcCtx(c: FlowContext, flow: FlowName): RpcContext {
+  return { transport: c.transport, mode: c.session.mode, agent: { identityAddress: c.session.identityAddress }, flow };
+}
+
+export async function paidDataFlow(c: FlowContext): Promise<PaidDataResult> {
+  assertReachableByExit(c.transport, c.urls.alphaUrl);
+  return runPaidDataFlow({ transport: c.transport, session: c.session }, { alphaUrl: c.urls.alphaUrl });
+}
+
+export async function rpcFlow(c: FlowContext): Promise<RpcFlowResult> {
+  const ctx = rpcCtx(c, "rpc");
+  const mainnet = await readIdentitySnapshot(ctx, c.urls.rpcUrl, "bsc-mainnet", c.session.identityAddress);
+  const testnet = await readIdentitySnapshot(ctx, c.urls.testnetRpcUrl, "bsc-testnet", c.session.identityAddress);
+  const quote = await quotePancakeV2(ctx, c.urls.rpcUrl, 10n ** 15n, [getAddress(CONTRACTS.wbnb[56]), CAKE_MAINNET]);
+  const ok = mainnet.chainIdMatches && testnet.chainIdMatches;
+  return { ok, mainnet, testnet, quote, failure: ok ? null : "an RPC endpoint reported an unexpected chain ID" };
+}
+
+export async function swapFlow(c: FlowContext): Promise<SwapResult> {
+  assertReachableByExit(c.transport, c.urls.bep322Url);
+  return runSwapDryRun(rpcCtx(c, "swap"), {
+    rpcUrl: c.urls.rpcUrl,
+    bep322Url: c.urls.bep322Url,
+    account: c.session.spendingAccount,
+    params: c.swapParams,
+  });
+}
+
+export interface FlowOutcome<T = unknown> {
+  flow: FlowName;
+  ok: boolean;
+  refused: boolean;
+  errorName: string | null;
+  error: string | null;
+  route: Route;
+  destinationHost: string;
+  durationMs: number;
+  egressIp: string | null;
+  egressIpError: string | null;
+  data: T | null;
+}
+
+export interface FlowRun {
+  mode: KovoMode;
+  transport: { state: string; label: string; route: Route; claimsNymExit: boolean };
+  session: ReturnType<typeof publicSession>;
+  walletUsed: Address;
+  outcomes: {
+    "paid-data": FlowOutcome<PaidDataResult>;
+    rpc: FlowOutcome<RpcFlowResult>;
+    swap: FlowOutcome<SwapResult>;
+  };
+  leaks: { directEgressAttemptsInKovoMode: number; localDnsQueriesInKovoMode: number };
+  ranAt: string;
+}
+
+async function runOne<T extends { ok: boolean }>(
+  c: FlowContext,
+  flow: FlowName,
+  destination: string,
+  fn: () => Promise<T>,
+): Promise<FlowOutcome<T>> {
+  const started = performance.now();
+  const out: FlowOutcome<T> = {
+    flow,
+    ok: false,
+    refused: false,
+    errorName: null,
+    error: null,
+    route: c.transport.route,
+    destinationHost: new URL(destination).host,
+    durationMs: 0,
+    egressIp: null,
+    egressIpError: null,
+    data: null,
+  };
+  try {
+    out.data = await c.transport.guard(fn);
+    out.ok = out.data.ok;
+  } catch (e) {
+    out.refused = e instanceof KovoFailClosedError;
+    out.errorName = (e as Error).name;
+    out.error = (e as Error).message;
+  }
+  out.durationMs = Math.round(performance.now() - started);
+  if (!out.refused) {
+    try {
+      out.egressIp = await c.transport.guard(() => measureEgressIp(c.transport, c.urls.ipEchoUrl, flow));
+    } catch (e) {
+      out.egressIpError = (e as Error).message;
+    }
+  }
+  return out;
+}
+
+/** Runs the three flows in the session's mode through the given transport. */
+export async function runThreeFlows(c: FlowContext): Promise<FlowRun> {
+  if (c.transport.mode !== c.session.mode) throw new Error("transport mode and session mode differ");
+  const paid = await runOne(c, "paid-data", c.urls.alphaUrl, () => paidDataFlow(c));
+  const rpc = await runOne(c, "rpc", c.urls.rpcUrl, () => rpcFlow(c));
+  const swap = await runOne(c, "swap", c.urls.bep322Url, () => swapFlow(c));
+  return {
+    mode: c.session.mode,
+    transport: {
+      state: c.transport.mode === "direct" ? "direct" : c.transport.status.state,
+      label: c.transport.mode === "direct" ? "Direct (no proxy)" : c.transport.status.label,
+      route: c.transport.route,
+      claimsNymExit: c.transport.mode === "kovo" && c.transport.status.claimsNymExit,
+    },
+    session: publicSession(c.session),
+    walletUsed: c.session.spendingAddress,
+    outcomes: { "paid-data": paid, rpc, swap },
+    leaks: {
+      directEgressAttemptsInKovoMode: c.transport.ledger.directEgressAttemptsInKovoMode,
+      localDnsQueriesInKovoMode: c.transport.ledger.localDnsQueriesInKovoMode,
+    },
+    ranAt: new Date().toISOString(),
+  };
+}
+
+export interface ComparisonRow {
+  detail: string;
+  withoutKovo: string;
+  withKovo: string;
+  changed: boolean;
+}
+
+const show = (v: unknown) => (v === null || v === undefined || v === "" ? "not sent" : String(v));
+
+/** The "What changed" table: only rows that really differ are marked changed. */
+export function compareRuns(direct: FlowRun, kovo: FlowRun): ComparisonRow[] {
+  const dPaid = direct.outcomes["paid-data"].data;
+  const kPaid = kovo.outcomes["paid-data"].data;
+  const dObs = dPaid?.sellerObserved;
+  const kObs = kPaid?.sellerObserved;
+  const dSwap = direct.outcomes.swap.data;
+  const kSwap = kovo.outcomes.swap.data;
+  const headers = (o: typeof dObs) => (o ? Object.keys(o.identifyingHeaders).sort().join(", ") || "none" : "unknown");
+  const rows: Omit<ComparisonRow, "changed">[] = [
+    { detail: "Route", withoutKovo: direct.transport.label, withKovo: kovo.transport.label },
+    { detail: "Wallet used to pay", withoutKovo: show(dPaid?.receipt?.payer), withKovo: show(kPaid?.receipt?.payer) },
+    { detail: "Wallet used to sign the trade", withoutKovo: show(dSwap?.signedTx.recoveredSigner), withKovo: show(kSwap?.signedTx.recoveredSigner) },
+    { detail: "Public identity pays and signs", withoutKovo: direct.session.identityIsSpender ? "yes" : "no", withKovo: kovo.session.identityIsSpender ? "yes" : "no" },
+    { detail: "IP address the seller saw", withoutKovo: show(dObs?.callerIp), withKovo: show(kObs?.callerIp) },
+    { detail: "resource_url the seller received", withoutKovo: show(dObs?.resourceUrl), withKovo: show(kObs?.resourceUrl) },
+    { detail: "description the seller received", withoutKovo: show(dObs?.description), withKovo: show(kObs?.description) },
+    { detail: "reason the seller received", withoutKovo: show(dObs?.reason), withKovo: show(kObs?.reason) },
+    { detail: "Identifying headers the seller received", withoutKovo: headers(dObs), withKovo: headers(kObs) },
+    { detail: "Payment authorization fields", withoutKovo: dPaid?.authorizationFieldsSent.join(", ") ?? "unknown", withKovo: kPaid?.authorizationFieldsSent.join(", ") ?? "unknown" },
+  ];
+  for (const f of ["paid-data", "rpc", "swap"] as const) {
+    rows.push({ detail: `Egress IP (${f})`, withoutKovo: show(direct.outcomes[f].egressIp), withKovo: show(kovo.outcomes[f].egressIp) });
+  }
+  return rows.map((r) => ({ ...r, changed: r.withoutKovo !== r.withKovo }));
+}
+
+/** Direct run, then Kovo run, with the same identity. */
+export async function runComparison(opts: {
+  identity: IdentityWallet;
+  direct: KovoTransport;
+  kovo: KovoTransport;
+  urls: FlowUrls;
+  sessionLabel?: string;
+  swapParams?: SwapParams;
+}) {
+  const directRun = await runThreeFlows({
+    transport: opts.direct,
+    session: createSession({ mode: "direct", identity: opts.identity }),
+    urls: opts.urls,
+    swapParams: opts.swapParams,
+  });
+  const kovoRun = await runThreeFlows({
+    transport: opts.kovo,
+    session: createSession({ mode: "kovo", identity: opts.identity, sessionLabel: opts.sessionLabel }),
+    urls: opts.urls,
+    swapParams: opts.swapParams,
+  });
+  return { direct: directRun, kovo: kovoRun, changes: compareRuns(directRun, kovoRun) };
+}
+
+/**
+ * The three full flows for the lost-connection test. Each runs with a throwaway in-memory
+ * identity (nothing is written to disk) and a fresh Kovo session.
+ */
+export function killSwitchFlows(urls: FlowUrls): KillSwitchFlow[] {
+  const identity = identityFromPrivateKey(randomPrivateKey());
+  const ctx = (t: KovoTransport): FlowContext => ({ transport: t, session: createSession({ mode: "kovo", identity }), urls });
+  return [
+    { flow: "paid-data", description: "Buying market data (x402/B402 paid signal)", run: (t) => paidDataFlow(ctx(t)) },
+    { flow: "rpc", description: "Checking BNB Chain (identity and chain reads, mainnet + testnet)", run: (t) => rpcFlow(ctx(t)) },
+    { flow: "swap", description: "Preparing a trade (PancakeSwap V2, BEP-322 dry run)", run: (t) => swapFlow(ctx(t)) },
+  ];
+}
+
+/** Default flow URLs from config: demo seller and simulator on the public base URL, else local. */
+export function flowUrlsFromConfig(c: {
+  alphaUrl?: string;
+  bep322Url?: string;
+  publicBaseUrl?: string;
+  baseUrl: string;
+  bscRpcUrl: string;
+  bscTestnetRpcUrl: string;
+  ipEchoUrl: string;
+}): FlowUrls {
+  const base = (c.publicBaseUrl ?? c.baseUrl).replace(/\/+$/, "");
+  return {
+    alphaUrl: c.alphaUrl ?? `${base}/api/v1/alpha`,
+    bep322Url: c.bep322Url ?? `${base}/api/v1/bep322`,
+    rpcUrl: c.bscRpcUrl,
+    testnetRpcUrl: c.bscTestnetRpcUrl,
+    ipEchoUrl: c.ipEchoUrl,
+  };
+}

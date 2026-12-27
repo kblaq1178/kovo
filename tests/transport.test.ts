@@ -15,7 +15,6 @@ import {
   probeSocks5,
   resolveTransport,
   runFailClosedKillSwitch,
-  transportProbeFlows,
   type KillSwitchFlow,
   type TransportStatus,
 } from "../src/lib/kovo/transport/index.js";
@@ -224,8 +223,13 @@ describe("direct egress guard", () => {
   });
 });
 
-describe("lost-connection test (kill switch)", () => {
+describe("lost-connection test mechanics (full flows are tested in flows.test.ts)", () => {
   const urls = () => ({ alphaUrl: `${base}/api/v1/alpha`, rpcUrl: `${base}/rpc`, bep322Url: `${base}/api/v1/bep322` });
+  const transportProbeFlows = (u: ReturnType<typeof urls>): KillSwitchFlow[] => [
+    { flow: "paid-data", description: "GET seller", run: (t) => t.request(u.alphaUrl) },
+    { flow: "rpc", description: "POST rpc", run: (t) => t.request(u.rpcUrl, { method: "POST", body: "{}" }) },
+    { flow: "swap", description: "POST bep322", run: (t) => t.request(u.bep322Url, { method: "POST", body: "{}" }) },
+  ];
 
   it("refuses all three flows with zero direct fallbacks", async () => {
     const before = hits;

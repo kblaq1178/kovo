@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Starts the official Nym SOCKS5 client for Kovo on 127.0.0.1:1080.
-#   bash scripts/start-nym.sh [--provider <address>] [--id kovo] [--port 1080] [--reinit]
+#   bash scripts/start-nym.sh [--provider <address>] [--id kovo] [--port 1080] [--reinit] [--skip-provider-check]
 # Run from the repository root. Stop with Ctrl+C.
+# On Windows, use scripts/start-nym-wsl.ps1 instead: it picks/checks the provider on the Windows
+# side (where Kovo's node_modules were installed) and runs this script inside WSL2.
 set -euo pipefail
 
-PROVIDER=""; ID="kovo"; PORT=1080; REINIT=0
+PROVIDER=""; ID="kovo"; PORT=1080; REINIT=0; SKIP_CHECK=0
 EXPECTED_VERSION="1.1.91"
 RELEASE_URL="https://github.com/nymtech/nym/releases/tag/nym-binaries-v2026.24-kyoto"
 while [ $# -gt 0 ]; do
@@ -13,6 +15,7 @@ while [ $# -gt 0 ]; do
     --id) ID="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --reinit) REINIT=1; shift ;;
+    --skip-provider-check) SKIP_CHECK=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 64 ;;
   esac
 done
@@ -33,6 +36,10 @@ CLIENT_DIR="${NYM_HOME_DIR:-$HOME}/.nym/socks5-clients/$ID"
 CONFIG_FILE="$CLIENT_DIR/config/config.toml"
 
 if [ "$REINIT" = 1 ] || [ ! -f "$CONFIG_FILE" ]; then
+  if [ -z "$PROVIDER" ] && [ "$SKIP_CHECK" = 1 ]; then
+    echo "No provider given. Pass --provider <address> (start-nym-wsl.ps1 does this for you)." >&2
+    exit 1
+  fi
   if [ -z "$PROVIDER" ]; then
     echo "Finding a current Network Requester provider through Harbourmaster..."
     PROVIDER="$(cd "$REPO_ROOT" && npx --yes tsx scripts/nym-provider.ts | tail -n 1)"
@@ -44,7 +51,7 @@ if [ "$REINIT" = 1 ] || [ ! -f "$CONFIG_FILE" ]; then
   "$CLIENT" --no-banner init --id "$ID" --provider "$PROVIDER" --host 127.0.0.1 --port "$PORT"
 else
   SAVED="$(sed -n "s/^[[:space:]]*provider_mix_address[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" "$CONFIG_FILE" | head -n 1)"
-  if [ -n "$SAVED" ]; then
+  if [ -n "$SAVED" ] && [ "$SKIP_CHECK" = 0 ]; then
     set +e
     (cd "$REPO_ROOT" && npx --yes tsx scripts/nym-provider.ts --check "$SAVED")
     rc=$?

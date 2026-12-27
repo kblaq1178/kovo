@@ -51,44 +51,89 @@ DNS on your computer instead of at the proxy.
 Kovo never changes transport on its own. The harness is used only when you set
 `KOVO_TRANSPORT=harness`.
 
-## Start the Nym client
+## Run the Nym client in WSL2
 
-1. Get `nym-socks5-client` version 1.1.91 (release `nym-binaries-v2026.24-kyoto`):
-   https://github.com/nymtech/nym/releases/tag/nym-binaries-v2026.24-kyoto
-   Put it on your `PATH`, or point Kovo's script at it:
+Kovo runs in PowerShell. The official `nym-socks5-client` (version 1.1.91, release
+`nym-binaries-v2026.24-kyoto`) is published as a Linux binary, so it runs inside WSL2.
+WSL2 forwards `127.0.0.1:1080` to Windows, so Kovo keeps using `socks5h://127.0.0.1:1080`.
+
+### 1. Install WSL2 with Ubuntu (once)
+
+In an administrator PowerShell window, then restart Windows when asked:
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+Open **Ubuntu** from the Start menu once to create your Linux user.
+
+### 2. Install the Nym client inside WSL2 (once)
+
+In the **Ubuntu** window (these are Linux commands, run one per line):
+
+```bash
+curl -L -o nym-socks5-client https://github.com/nymtech/nym/releases/download/nym-binaries-v2026.24-kyoto/nym-socks5-client
+```
+```bash
+chmod +x nym-socks5-client
+```
+```bash
+sudo mv nym-socks5-client /usr/local/bin/
+```
+```bash
+nym-socks5-client --no-banner --version
+```
+
+The last command must show `Build Version: 1.1.91`.
+
+### 3. Start it from PowerShell
+
+From the Kovo folder, after `npm install`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-nym-wsl.ps1
+```
+
+The first run picks a current Network Requester provider from Nym's Harbourmaster
+(`https://mainnet-node-status-api.nymtech.cc/v2/services`) on the Windows side, then initializes
+the client inside WSL2 once. Later runs re-check that the saved provider is still current.
+Leave this window open; Ctrl+C stops the client.
+
+To pick a new provider:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-nym-wsl.ps1 -Reinit
+```
+
+To use a provider you chose yourself:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-nym-wsl.ps1 -Provider "<address>"
+```
+
+Do not copy provider addresses from older Nym documentation examples; they are stale.
+If you have several Linux distributions, add `-Distro Ubuntu`.
+
+### 4. Check that Windows reaches the proxy
+
+Open a **second** PowerShell window in the Kovo folder. Wait until the Nym window reports that
+the client is connected (this can take up to a minute), then:
+
+1. The port is open from Windows (`TcpTestSucceeded` must be `True`):
 
    ```powershell
-   $env:NYM_SOCKS5_CLIENT = "C:\path\to\nym-socks5-client.exe"
+   Test-NetConnection -ComputerName 127.0.0.1 -Port 1080
    ```
 
-   > As of this milestone, the release publishes a Linux `nym-socks5-client` binary; a Windows
-   > `.exe` was not found under the usual names. If there is no Windows build, run the client in
-   > WSL2 (Ubuntu) with `bash scripts/start-nym.sh`. WSL2 forwards `127.0.0.1:1080` to Windows by
-   > default, so Kovo in PowerShell can still use `socks5h://127.0.0.1:1080`.
-
-2. Start it. The first run picks a current Network Requester provider from Nym's Harbourmaster
-   (`https://mainnet-node-status-api.nymtech.cc/v2/services`) and initializes the client once:
+2. Kovo's own check: it speaks SOCKS5 to the proxy, then compares your direct IP with the
+   exit IP through the proxy. It ends with `Result: Live Nym Mixnet` only when they differ:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\start-nym.ps1
+   npx tsx scripts/check-nym.ts
    ```
 
-   Later runs re-check that the saved provider is still current. To pick a new one:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\start-nym.ps1 -Reinit
-   ```
-
-   To use a provider you chose yourself:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\start-nym.ps1 -Provider "<address>"
-   ```
-
-   Do not copy provider addresses from older Nym documentation examples; they are stale.
-
-3. Leave that window open. In a second PowerShell window, confirm live Nym. The two IPs must
-   differ. (Use `curl.exe`, not `curl`, which is an alias for `Invoke-WebRequest` in 5.1.)
+3. The same comparison by hand. The two IPs must differ. Use `curl.exe`, not `curl`, which is
+   an alias for `Invoke-WebRequest` in Windows PowerShell 5.1:
 
    ```powershell
    curl.exe https://api.ipify.org?format=json
@@ -97,4 +142,37 @@ Kovo never changes transport on its own. The harness is used only when you set
    curl.exe --socks5-hostname 127.0.0.1:1080 https://api.ipify.org?format=json
    ```
 
-The client's files live in `%USERPROFILE%\.nym\socks5-clients\kovo` (or under `NYM_HOME_DIR`).
+### If Windows cannot reach the proxy
+
+- Confirm the client is listening inside WSL2 (look for `127.0.0.1:1080`):
+
+  ```powershell
+  wsl -e ss -ltn
+  ```
+
+- If it is listening in WSL2 but `Test-NetConnection` fails, localhost forwarding is off.
+  Create or edit `%USERPROFILE%\.wslconfig` so it contains:
+
+  ```ini
+  [wsl2]
+  localhostForwarding=true
+  ```
+
+  On Windows 11 22H2 or later you can instead use `networkingMode=mirrored` under `[wsl2]`.
+  Then restart WSL and start the client again:
+
+  ```powershell
+  wsl --shutdown
+  ```
+
+- A VPN or firewall product can block localhost forwarding; pause it and check again.
+
+Until the check passes, Kovo stops every Kovo-mode request. That is the intended behaviour:
+Kovo never sends them directly, and never switches to the Local Mixnet Proxy Harness on its own.
+
+The client's files live inside WSL2 at `~/.nym/socks5-clients/kovo`.
+
+## Linux and macOS
+
+Run the client directly with `bash scripts/start-nym.sh` (options: `--provider`, `--reinit`,
+`--port`, `--id`), then check it with `npx tsx scripts/check-nym.ts`.
