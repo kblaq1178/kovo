@@ -21,6 +21,16 @@ export interface RpcContext {
 
 let rpcId = 0;
 export async function rpcCall<T = unknown>(ctx: RpcContext, url: string, method: string, params: unknown[] = []): Promise<T> {
+  return (await rpcCallFull<T>(ctx, url, method, params)).result;
+}
+
+/** Like rpcCall, but also returns the whole response object (for extra fields such as `observed`). */
+export async function rpcCallFull<T = unknown>(
+  ctx: RpcContext,
+  url: string,
+  method: string,
+  params: unknown[] = [],
+): Promise<{ result: T; response: Record<string, unknown> }> {
   const { headers } = outboundHeaders(ctx.mode, ctx.agent, { "content-type": "application/json", accept: "application/json" });
   const res = await ctx.transport.request(
     url,
@@ -35,7 +45,7 @@ export async function rpcCall<T = unknown>(ctx: RpcContext, url: string, method:
   }
   if (j.error) throw new RpcError(`${method}: ${j.error.message}`, j.error.code, j.error.data);
   if (res.status >= 400) throw new RpcError(`${method}: HTTP ${res.status}`);
-  return j.result as T;
+  return { result: j.result as T, response: j as Record<string, unknown> };
 }
 
 export const PANCAKE_V2_ROUTER_ABI = parseAbi([
@@ -45,6 +55,12 @@ export const PANCAKE_V2_ROUTER_ABI = parseAbi([
 
 export const CAKE_MAINNET: Address = "0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82";
 
+/**
+ * "identity": the agent's public ERC-8004 identity wallet.
+ * "spending": the wallet that pays and signs this session (the identity itself in Direct mode).
+ */
+export type AccountRole = "identity" | "spending";
+
 export interface ChainSnapshot {
   chain: "bsc-mainnet" | "bsc-testnet";
   expectedChainId: number;
@@ -52,19 +68,25 @@ export interface ChainSnapshot {
   chainIdMatches: boolean;
   blockNumber: number;
   gasPriceWei: string;
-  identity: { address: Address; balanceWei: string; balanceBnb: string; nonce: number };
+  /** The account read: the spending wallet in a normal run, the identity only in an identity check. */
+  account: { role: AccountRole; address: Address; balanceWei: string; balanceBnb: string; nonce: number };
   erc8004Registry: { address: Address; hasCode: boolean; codeBytes: number };
   registeredOnChain: false;
   registrationNote: string;
 }
 
-/** ERC-8004 identity reads (section 8.4) plus chain state, for one chain. */
-export async function readIdentitySnapshot(
+/**
+ * Chain state for one chain (block, chain ID, gas price, ERC-8004 registry code) plus the
+ * balance and nonce of exactly one account. Callers choose which account, so a Kovo-mode
+ * spending run never sends the identity address to the RPC provider.
+ */
+export async function readChainSnapshot(
   ctx: RpcContext,
   url: string,
   chain: "bsc-mainnet" | "bsc-testnet",
-  identity: Address,
+  account: { role: AccountRole; address: Address },
 ): Promise<ChainSnapshot> {
+  const identity = account.address;
   const expectedChainId = chain === "bsc-mainnet" ? 56 : 97;
   const registry = getAddress(CONTRACTS.erc8004IdentityRegistry[expectedChainId]);
   const blockHex = await rpcCall<Hex>(ctx, url, "eth_blockNumber");
@@ -81,7 +103,7 @@ export async function readIdentitySnapshot(
     chainIdMatches: chainId === expectedChainId,
     blockNumber: Number(BigInt(blockHex)),
     gasPriceWei: BigInt(gasPrice).toString(),
-    identity: { address: identity, balanceWei: BigInt(balance).toString(), balanceBnb: formatEther(BigInt(balance)), nonce: Number(BigInt(nonce)) },
+    account: { role: account.role, address: identity, balanceWei: BigInt(balance).toString(), balanceBnb: formatEther(BigInt(balance)), nonce: Number(BigInt(nonce)) },
     erc8004Registry: { address: registry, hasCode: code !== "0x" && code.length > 2, codeBytes: Math.max(0, (code.length - 2) / 2) },
     registeredOnChain: false,
     registrationNote: "The identity is not registered on-chain in this demo. Registration is optional and needs gas.",

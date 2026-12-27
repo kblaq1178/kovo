@@ -5,11 +5,12 @@ import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity.js";
 import { fromHex } from "../src/lib/kovo/crypto/keys.js";
 import { startDemoServer, type DemoServer } from "../src/lib/kovo/demo-server.js";
 import { Bep322Simulator } from "../src/lib/kovo/bep322.js";
-import { killSwitchFlows, runComparison, runThreeFlows, type FlowUrls } from "../src/lib/kovo/flows.js";
+import { killSwitchFlows, runComparison, runIdentityCheck, runThreeFlows, type FlowUrls } from "../src/lib/kovo/flows.js";
 import { PANCAKE_V2_ROUTER_ABI } from "../src/lib/kovo/rpc.js";
 import { createSession } from "../src/lib/kovo/session.js";
 import { prepareCompliantFunding, verifyMerkleProof } from "../src/privacy/privacy-pools.js";
 import {
+  KovoFailClosedError,
   KovoTransport,
   LocalMixnetHarness,
   resolveTransport,
@@ -133,17 +134,76 @@ describe("Direct vs Kovo, all three flows", () => {
     expect(bsc.requests.every((r) => r.headers["x-agent-id"] === identity.address)).toBe(true);
   });
 
-  it("the RPC flow reads the identity on mainnet and testnet, plus a PancakeSwap quote", async () => {
-    const run = await runThreeFlows({ transport: await harnessTransport(), session: createSession({ mode: "kovo", identity }), urls });
+  it("the Kovo RPC flow reads chain state and the spending wallet on mainnet and testnet, plus a PancakeSwap quote", async () => {
+    const session = createSession({ mode: "kovo", identity });
+    const run = await runThreeFlows({ transport: await harnessTransport(), session, urls });
     const d = run.outcomes.rpc.data!;
     expect(d.mainnet).toMatchObject({ chainId: 56, chainIdMatches: true, blockNumber: 0x2e1a3b0, registeredOnChain: false });
     expect(d.testnet).toMatchObject({ chainId: 97, chainIdMatches: true });
-    expect(d.mainnet.identity.address).toBe(identity.address);
+    expect(d.mainnet.account).toMatchObject({ role: "spending", address: session.spendingAddress });
+    expect(d.testnet.account).toMatchObject({ role: "spending", address: session.spendingAddress });
     expect(d.mainnet.erc8004Registry).toMatchObject({ address: "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432", hasCode: true });
     expect(d.testnet.erc8004Registry.address).toBe("0x8004A818BFB912233c491871b3d84c89A494BD9e");
     expect(d.quote.amountOut).toBe(QUOTE_OUT.toString());
     const methods = new Set(bsc.requests.map((r) => r.method));
     for (const m of ["eth_blockNumber", "eth_chainId", "eth_getBalance", "eth_getTransactionCount", "eth_gasPrice", "eth_getCode", "eth_call"]) expect(methods).toContain(m);
+  });
+});
+
+describe("identity reads are separate from spending runs", () => {
+  const mentionsIdentity = (v: unknown) => {
+    const text = JSON.stringify(v).toLowerCase();
+    return text.includes(identity.address.slice(2).toLowerCase());
+  };
+
+  it("a normal Kovo-mode run never sends the identity address to the RPC provider (or the seller or simulator)", async () => {
+    bsc.requests.length = 0;
+    const sellerBefore = demo.seller.observations.length;
+    const simBefore = demo.simulator.observations.length;
+    const run = await runThreeFlows({ transport: await harnessTransport(), session: createSession({ mode: "kovo", identity }), urls });
+    expect([run.outcomes["paid-data"].ok, run.outcomes.rpc.ok, run.outcomes.swap.ok]).toEqual([true, true, true]);
+    expect(bsc.requests.length).toBeGreaterThan(10);
+    for (const r of bsc.requests) {
+      expect(mentionsIdentity(r.params)).toBe(false);
+      expect(mentionsIdentity(r.headers)).toBe(false);
+    }
+    expect(mentionsIdentity(demo.seller.observations.slice(sellerBefore))).toBe(false);
+    expect(mentionsIdentity(demo.simulator.observations.slice(simBefore))).toBe(false);
+    expect(run.outcomes.swap.data!.submission.observed!.identifyingHeaders).toEqual({});
+  });
+
+  it("Direct mode still reads the identity wallet (it is the wallet that spends)", async () => {
+    bsc.requests.length = 0;
+    const run = await runThreeFlows({ transport: directTransport(), session: createSession({ mode: "direct", identity }), urls });
+    expect(run.outcomes.rpc.data!.mainnet.account).toMatchObject({ role: "identity", address: identity.address });
+    expect(bsc.requests.some((r) => r.method === "eth_getBalance" && mentionsIdentity(r.params))).toBe(true);
+  });
+
+  it("the identity check runs only when requested, through the selected transport", async () => {
+    bsc.requests.length = 0;
+    const t = await harnessTransport();
+    const before = harness.connects.length;
+    const r = await runIdentityCheck({ transport: t, identity, urls });
+    expect(r).toMatchObject({ ok: true, identityAddress: identity.address, route: "harness", transportLabel: "Local Mixnet Proxy Harness" });
+    expect(r.mainnet.account).toMatchObject({ role: "identity", address: identity.address, nonce: 0 });
+    expect(r.testnet.chainId).toBe(97);
+    expect(harness.connects.length).toBeGreaterThan(before);
+    expect(t.ledger.records.every((x) => x.route === "harness")).toBe(true);
+    for (const m of ["eth_getBalance", "eth_getTransactionCount"]) {
+      expect(bsc.requests.some((x) => x.method === m && mentionsIdentity(x.params))).toBe(true);
+    }
+    // Kovo mode scrubs headers on the identity check too.
+    expect(bsc.requests.every((x) => x.headers["x-agent-id"] === undefined)).toBe(true);
+  });
+
+  it("the identity check fails closed when Nym is unreachable, and sends nothing", async () => {
+    const res = await resolveTransport({ selection: "nym", socks5Url: "socks5h://127.0.0.1:1", requireLiveNym: false, ipEchoUrl: urls.ipEchoUrl });
+    const t = new KovoTransport({ mode: "kovo", status: res.status, ledger: res.ledger });
+    const before = bsc.requests.length;
+    const err = await runIdentityCheck({ transport: t, identity, urls }).catch((e) => e);
+    expect(err).toBeInstanceOf(KovoFailClosedError);
+    expect(bsc.requests.length).toBe(before);
+    expect(t.ledger.directEgressAttemptsInKovoMode).toBe(0);
   });
 });
 

@@ -9,8 +9,8 @@ import {
 } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { CONTRACTS } from "./config.js";
-import { CAKE_MAINNET, PANCAKE_V2_ROUTER_ABI, RpcError, quotePancakeV2, rpcCall, type RpcContext } from "./rpc.js";
-import type { DryRunResult } from "./bep322.js";
+import { CAKE_MAINNET, PANCAKE_V2_ROUTER_ABI, RpcError, quotePancakeV2, rpcCall, rpcCallFull, type RpcContext } from "./rpc.js";
+import type { DryRunResult, SubmissionObservation } from "./bep322.js";
 
 export const SWAP_FALLBACK_GAS = 300_000n;
 const OVERRIDE_BALANCE = 10n ** 20n; // 100 BNB, simulation only
@@ -52,6 +52,8 @@ export interface SwapResult {
     result: DryRunResult | null;
     error: string | null;
     signerMatches: boolean;
+    /** What the submission endpoint reported receiving (demo simulator only). */
+    observed: SubmissionObservation | null;
   };
   broadcast: false;
   note: "Signed dry run, not broadcast.";
@@ -99,7 +101,7 @@ export async function runSwapDryRun(
     calldataSelector: data.slice(0, 10) as Hex,
     simulation: { ok: false, balanceOverrideUsed: false, callError: null, gasEstimate: null, gasSource: "fallback", estimateError: null },
     signedTx: { raw: null, hash: null, recoveredSigner: null, signerMatches: false },
-    submission: { attempted: false, accepted: false, method: "eth_sendPrivateTransaction", endpointHost: new URL(opts.bep322Url).host, result: null, error: null, signerMatches: false },
+    submission: { attempted: false, accepted: false, method: "eth_sendPrivateTransaction", endpointHost: new URL(opts.bep322Url).host, result: null, error: null, signerMatches: false, observed: null },
     broadcast: false,
     note: "Signed dry run, not broadcast.",
     failure: null,
@@ -164,7 +166,8 @@ export async function runSwapDryRun(
 
   result.submission.attempted = true;
   try {
-    const dry = await rpcCall<DryRunResult>({ ...ctx }, opts.bep322Url, "eth_sendPrivateTransaction", [{ tx: raw }]);
+    const { result: dry, response } = await rpcCallFull<DryRunResult>(ctx, opts.bep322Url, "eth_sendPrivateTransaction", [{ tx: raw }]);
+    result.submission.observed = (response.observed as SubmissionObservation | undefined) ?? null;
     result.submission.result = dry;
     result.signedTx.hash = dry.txHash;
     result.submission.signerMatches = dry.signer === wallet;

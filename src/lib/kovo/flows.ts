@@ -1,7 +1,10 @@
 /**
  * The three protected tasks, run the same way in Direct and Kovo mode:
  *   1. paid-data: x402/B402 paid signal
- *   2. rpc:       ERC-8004 identity reads and chain state on BSC mainnet + testnet, PancakeSwap quote
+ *   2. rpc:       chain state on BSC mainnet + testnet (block, chain ID, gas price, ERC-8004 registry
+ *                 code), the spending wallet's balance and nonce, and a PancakeSwap quote.
+ *                 In Kovo mode the identity address is never sent in this run; identity reads
+ *                 happen only in runIdentityCheck, when requested.
  *   3. swap:      PancakeSwap V2 trade, simulated, signed, BEP-322 dry-run submission
  * Each flow's egress IP is measured once, after the flow, through the same transport.
  */
@@ -9,7 +12,7 @@ import type { Address } from "viem";
 import { identityFromPrivateKey, type IdentityWallet } from "./crypto/identity.js";
 import { randomPrivateKey } from "./crypto/keys.js";
 import { runPaidDataFlow, type PaidDataResult } from "./paid-data.js";
-import { readIdentitySnapshot, quotePancakeV2, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc.js";
+import { readChainSnapshot, quotePancakeV2, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc.js";
 import { isLoopbackAddress } from "./scrub.js";
 import { createSession, publicSession, type KovoMode, type KovoSession } from "./session.js";
 import { runSwapDryRun, type SwapParams, type SwapResult } from "./swap.js";
@@ -70,8 +73,10 @@ export async function paidDataFlow(c: FlowContext): Promise<PaidDataResult> {
 
 export async function rpcFlow(c: FlowContext): Promise<RpcFlowResult> {
   const ctx = rpcCtx(c, "rpc");
-  const mainnet = await readIdentitySnapshot(ctx, c.urls.rpcUrl, "bsc-mainnet", c.session.identityAddress);
-  const testnet = await readIdentitySnapshot(ctx, c.urls.testnetRpcUrl, "bsc-testnet", c.session.identityAddress);
+  // The wallet that spends: the identity in Direct mode, the stealth wallet in Kovo mode.
+  const account = { role: c.session.mode === "direct" ? ("identity" as const) : ("spending" as const), address: c.session.spendingAddress };
+  const mainnet = await readChainSnapshot(ctx, c.urls.rpcUrl, "bsc-mainnet", account);
+  const testnet = await readChainSnapshot(ctx, c.urls.testnetRpcUrl, "bsc-testnet", account);
   const quote = await quotePancakeV2(ctx, c.urls.rpcUrl, 10n ** 15n, [getAddress(CONTRACTS.wbnb[56]), CAKE_MAINNET]);
   const ok = mainnet.chainIdMatches && testnet.chainIdMatches;
   return { ok, mainnet, testnet, quote, failure: ok ? null : "an RPC endpoint reported an unexpected chain ID" };
@@ -248,9 +253,50 @@ export function killSwitchFlows(urls: FlowUrls): KillSwitchFlow[] {
   const ctx = (t: KovoTransport): FlowContext => ({ transport: t, session: createSession({ mode: "kovo", identity }), urls });
   return [
     { flow: "paid-data", description: "Buying market data (x402/B402 paid signal)", run: (t) => paidDataFlow(ctx(t)) },
-    { flow: "rpc", description: "Checking BNB Chain (identity and chain reads, mainnet + testnet)", run: (t) => rpcFlow(ctx(t)) },
+    { flow: "rpc", description: "Checking BNB Chain (chain and spending-wallet reads, mainnet + testnet)", run: (t) => rpcFlow(ctx(t)) },
     { flow: "swap", description: "Preparing a trade (PancakeSwap V2, BEP-322 dry run)", run: (t) => swapFlow(ctx(t)) },
   ];
+}
+
+export interface IdentityCheckResult {
+  ok: boolean;
+  identityAddress: Address;
+  route: Route;
+  transportLabel: string;
+  mainnet: ChainSnapshot;
+  testnet: ChainSnapshot;
+  failure: string | null;
+  note: string;
+}
+
+/**
+ * The ERC-8004 identity wallet's balance, nonce, and registry reads on mainnet and testnet.
+ * Runs only when requested, never as part of a spending run. In Kovo mode it goes through the
+ * selected transport and fails closed like every other request (KovoFailClosedError propagates).
+ */
+export async function runIdentityCheck(opts: {
+  transport: KovoTransport;
+  identity: IdentityWallet;
+  urls: Pick<FlowUrls, "rpcUrl" | "testnetRpcUrl">;
+}): Promise<IdentityCheckResult> {
+  const t = opts.transport;
+  return t.guard(async () => {
+    const ctx: RpcContext = { transport: t, mode: t.mode, agent: { identityAddress: opts.identity.address }, flow: "rpc" };
+    const account = { role: "identity" as const, address: opts.identity.address };
+    const mainnet = await readChainSnapshot(ctx, opts.urls.rpcUrl, "bsc-mainnet", account);
+    const testnet = await readChainSnapshot(ctx, opts.urls.testnetRpcUrl, "bsc-testnet", account);
+    const ok = mainnet.chainIdMatches && testnet.chainIdMatches;
+    return {
+      ok,
+      identityAddress: opts.identity.address,
+      route: t.route,
+      transportLabel: t.mode === "direct" ? "Direct (no proxy)" : t.status.label,
+      mainnet,
+      testnet,
+      failure: ok ? null : "an RPC endpoint reported an unexpected chain ID",
+      note: "Separate from spending runs, so the RPC provider does not see the identity and spending wallet in the same run.",
+    };
+  });
 }
 
 /** Default flow URLs from config: demo seller and simulator on the public base URL, else local. */
