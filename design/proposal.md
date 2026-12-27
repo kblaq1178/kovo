@@ -1,6 +1,7 @@
 # Kovo website: design proposal (Milestone 6)
 
-Status: **proposal for approval.** Nothing here is built into the app yet. The mockup is a
+Status: **version 2 approved** (`design/mockup-v2/`, `design/screenshots-v2/`). Version 1 below is
+kept for reference only. Nothing here is built into the app yet. The mockup is a
 static page in `design/mockup/index.html`; screenshots are in `design/screenshots/`.
 
 ## Brand idea: one cut
