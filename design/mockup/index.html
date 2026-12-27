@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kovo: privacy for AI agents on BNB Chain (design mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #FFFFFF;
+    --mist: #F8F9FB;
+    --ink: #0B0D10;
+    --cut: #FF5500;
+    --graphite: #5B616B;
+    --hairline: #DADDE2;
+    --font: "Familjen Grotesk", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+    --ease: cubic-bezier(.2, .7, .1, 1);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 400 18px/1.55 var(--font); font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 40px; }
+  .muted { color: var(--graphite); }
+
+  /* Buttons: orange is the main action only */
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 22px;
+    border-radius: 6px; border: 1px solid var(--ink); background: transparent; color: var(--ink);
+    font: 500 17px/1 var(--font); text-decoration: none; cursor: pointer;
+    transition: background-color .2s var(--ease), color .2s var(--ease);
+  }
+  .btn:hover { background: var(--ink); color: var(--paper); }
+  .btn-main { background: var(--cut); border-color: var(--cut); color: var(--ink); }
+  .btn-main:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .btn-text { border-color: transparent; padding: 0 4px; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+  .btn-text:hover { background: transparent; color: var(--ink); text-decoration-thickness: 2px; }
+  .btn-sm { height: 38px; padding: 0 16px; font-size: 15px; }
+
+  /* Navigation */
+  .nav { display: flex; align-items: center; justify-content: space-between; height: 84px; }
+  .mark { display: inline-flex; align-items: center; text-decoration: none; }
+  .nav-links { display: flex; gap: 32px; align-items: center; font-size: 16px; }
+  .nav-links a { text-decoration: none; color: var(--graphite); }
+  .nav-links a:hover, .nav-links a.btn { color: var(--ink); }
+  .nav-links a.btn:hover { color: var(--paper); }
+  .nav-status { display: none; font-size: 14px; color: var(--graphite); }
+
+  /* Hero */
+  .hero { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; padding: 32px 0 120px; align-items: start; }
+  .eyebrow { font-size: 17px; color: var(--graphite); margin: 0 0 20px; }
+  h1 { font-weight: 600; font-size: 56px; line-height: 1.02; letter-spacing: -0.028em; margin: 0 0 28px; }
+  .lede { font-size: 18px; max-width: 30em; margin: 0 0 32px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 40px; }
+  .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+  .points li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: 16px; color: var(--graphite); }
+  .points strong { color: var(--ink); font-weight: 600; }
+  .points svg { margin-top: 5px; }
+
+  /* The visual */
+  .visual { position: relative; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .seg { display: inline-flex; border: 1px solid var(--ink); border-radius: 8px; padding: 3px; gap: 3px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--ink); font: 500 15px/1 var(--font);
+    height: 36px; padding: 0 14px; border-radius: 5px; cursor: pointer;
+    transition: background-color .25s var(--ease), color .25s var(--ease);
+  }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .conn { font-size: 15px; color: var(--graphite); margin: 0 0 6px; min-height: 22px; }
+  .conn b { color: var(--ink); font-weight: 600; }
+
+  svg.flow { width: 100%; height: auto; display: block; overflow: visible; }
+  .flow text { font-family: var(--font); fill: var(--ink); }
+  .flow .t-sm { font-size: 12.5px; fill: var(--graphite); }
+  .flow .t-md { font-size: 15px; font-weight: 500; }
+  .flow .t-label { font-size: 13px; fill: var(--graphite); transition: opacity .3s var(--ease); }
+  .thread {
+    fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round;
+    transition: d .6s var(--ease), stroke .4s var(--ease), stroke-dasharray .4s var(--ease), opacity .4s var(--ease);
+  }
+  .band { fill: var(--mist); transition: opacity .4s var(--ease); }
+  .band-edge { fill: none; stroke: var(--hairline); stroke-width: 1; transition: opacity .4s var(--ease); }
+  .cut-gap { stroke: var(--paper); stroke-width: 12; stroke-linecap: round; stroke-dasharray: 240; stroke-dashoffset: 240; transition: stroke-dashoffset .28s var(--ease) .1s; }
+  .cut-line { stroke: var(--cut); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 240; stroke-dashoffset: 240; transition: stroke-dashoffset .22s var(--ease); }
+  .stop { stroke: var(--ink); stroke-width: 2; opacity: 0; transition: opacity .3s var(--ease) .2s; }
+  .pulse { fill: var(--ink); }
+  .node { fill: var(--ink); }
+  .wallet-chip { opacity: 0; transform: translateY(6px); transition: opacity .35s var(--ease) .2s, transform .35s var(--ease) .2s; }
+  .service-dim { transition: opacity .4s var(--ease); }
+
+  [data-mode="with"] .cut-gap, [data-mode="down"] .cut-gap,
+  [data-mode="with"] .cut-line, [data-mode="down"] .cut-line { stroke-dashoffset: 0; }
+  [data-mode="with"] .wallet-chip, [data-mode="down"] .wallet-chip { opacity: 1; transform: none; }
+  [data-mode="without"] .band, [data-mode="without"] .band-edge { opacity: 0; }
+  [data-mode="down"] .thread.tail { stroke: var(--hairline); stroke-dasharray: 3 6; }
+  [data-mode="down"] .stop { opacity: 1; }
+  [data-mode="down"] .service-dim { opacity: .38; }
+
+  .sees { margin-top: 22px; border-top: 1px solid var(--ink); }
+  .sees h2 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; }
+  .sees dl { margin: 0; display: grid; grid-template-columns: 170px 1fr; }
+  .sees dt, .sees dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--hairline); font-size: 16px; }
+  .sees dt { color: var(--graphite); }
+  .sees dd { display: flex; align-items: baseline; gap: 10px; overflow: hidden; }
+  .sees dd span { display: inline-block; transition: transform .35s var(--ease), opacity .35s var(--ease); }
+  .sees dd.swap span { transform: translateY(-60%); opacity: 0; }
+  .mark-cut { flex: none; width: 10px; height: 14px; position: relative; top: 2px; opacity: 0; transition: opacity .25s var(--ease); }
+  .mark-cut::before { content: ""; position: absolute; left: 4px; top: -1px; width: 2.5px; height: 16px; background: var(--cut); transform: rotate(20deg); border-radius: 2px; }
+  dd.changed .mark-cut { opacity: 1; }
+  .note { font-size: 14px; color: var(--graphite); margin: 16px 0 0; max-width: 46em; }
+  .newsession { font-size: 15px; }
+
+  /* Sections */
+  section { padding: 128px 0; }
+  .band-mist { background: var(--mist); }
+  h2.big { font-size: 44px; line-height: 1.08; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 20px; max-width: 18em; }
+  .intro { font-size: 19px; max-width: 34em; margin: 0; color: var(--graphite); }
+  .two { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; align-items: start; }
+  .statement { font-size: 26px; line-height: 1.4; letter-spacing: -0.01em; margin: 0; max-width: 28em; }
+
+  .protections { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin-top: 64px; }
+  .protections h3, .tasks h3 { font-size: 22px; font-weight: 600; margin: 18px 0 10px; letter-spacing: -0.01em; }
+  .protections p { margin: 0; color: var(--graphite); font-size: 17px; }
+  .rule { margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--ink); display: grid; grid-template-columns: 220px 1fr; gap: 40px; align-items: center; }
+  .rule h3 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+  .rule p { margin: 0; color: var(--graphite); font-size: 17px; }
+
+  .demo-grid { display: grid; grid-template-columns: 4fr 8fr; gap: 56px; margin-top: 56px; }
+  .demo-actions { display: grid; gap: 12px; justify-items: start; }
+  .wallets { margin-top: 36px; display: grid; gap: 16px; font-size: 15px; }
+  .wallets b { display: block; font-size: 17px; font-weight: 500; }
+  table.changed { width: 100%; border-collapse: collapse; font-size: 15.5px; }
+  table.changed caption { text-align: left; font-weight: 600; font-size: 17px; padding-bottom: 10px; }
+  table.changed th { text-align: left; font-weight: 500; color: var(--graphite); font-size: 14px; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--ink); }
+  table.changed td { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+  table.changed td:first-child { color: var(--graphite); width: 30%; }
+  td .mark-cut { display: inline-block; opacity: 1; margin-right: 8px; }
+  .result { margin-top: 28px; display: flex; align-items: center; gap: 16px; font-size: 17px; }
+  .result b { font-weight: 600; }
+
+  .tasks { margin-top: 56px; border-top: 1px solid var(--ink); }
+  .tasks > div { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; padding: 28px 0; border-bottom: 1px solid var(--hairline); }
+  .tasks h3 { margin: 0; }
+  .tasks p { margin: 0; color: var(--graphite); font-size: 17px; max-width: 36em; }
+
+  ol.parts { list-style: none; counter-reset: part; margin: 56px 0 0; padding: 0; border-top: 1px solid var(--ink); }
+  ol.parts > li { counter-increment: part; display: grid; grid-template-columns: 56px 5fr 7fr; gap: 24px; padding: 22px 0; border-bottom: 1px solid var(--hairline); align-items: baseline; }
+  ol.parts > li::before { content: counter(part); font-size: 28px; font-weight: 600; }
+  ol.parts h3 { margin: 0; font-size: 19px; font-weight: 600; }
+  ol.parts p { margin: 0; color: var(--graphite); font-size: 16px; }
+  details { margin-top: 10px; }
+  details summary { cursor: pointer; font-size: 15px; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+  .proof-actions { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 36px; }
+
+  .dev-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; margin-top: 48px; }
+  .tabs { display: inline-flex; gap: 20px; border-bottom: 1px solid var(--hairline); margin-bottom: 0; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 0; font: 500 15px var(--font); color: var(--graphite); cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+  pre { margin: 0; background: var(--paper); border: 1px solid var(--hairline); border-radius: 8px; padding: 20px 22px; overflow-x: auto; font: 400 14px/1.7 var(--mono); }
+  .band-mist pre { background: var(--paper); }
+  .codehead { font-size: 15px; font-weight: 600; margin: 28px 0 10px; }
+
+  .limits { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; margin-top: 48px; }
+  .limits h3 { font-size: 20px; margin: 0 0 14px; font-weight: 600; }
+  .limits ul { margin: 0; padding: 0; list-style: none; }
+  .limits li { padding: 12px 0; border-top: 1px solid var(--hairline); font-size: 17px; }
+
+  .closing { padding: 160px 0 120px; }
+  .closing h2 { font-size: 72px; line-height: 1.0; letter-spacing: -0.03em; font-weight: 600; margin: 0 0 40px; max-width: 13em; }
+  footer { border-top: 1px solid var(--hairline); padding: 28px 0 40px; font-size: 14px; color: var(--graphite); }
+
+  /* Mobile */
+  svg.flow-m { display: none; }
+  @media (max-width: 900px) {
+    .wrap { padding: 0 20px; }
+    .nav { height: 64px; }
+    .nav-links a:not(.btn) { display: none; }
+    .nav-status { display: inline; }
+    .nav-links { gap: 14px; }
+    .hero { grid-template-columns: 1fr; gap: 24px; padding: 20px 0 80px; }
+    h1 { font-size: 42px; }
+    .lede { font-size: 17px; }
+    .actions { margin-bottom: 0; }
+    .hero-text { display: contents; }
+    .eyebrow { order: 1; margin: 0; }
+    h1 { order: 2; margin: 0; }
+    .lede { order: 3; margin: 0; }
+    .actions { order: 4; }
+    .visual { order: 5; }
+    .points { order: 6; }
+    svg.flow-d { display: none; }
+    svg.flow-m { display: block; }
+    .sees dl { grid-template-columns: 128px 1fr; }
+    .sees dt, .sees dd { font-size: 15px; }
+    section { padding: 88px 0; }
+    h2.big { font-size: 32px; }
+    .statement { font-size: 21px; }
+    .two, .demo-grid, .dev-grid, .limits { grid-template-columns: 1fr; gap: 32px; }
+    .protections { grid-template-columns: 1fr; gap: 36px; margin-top: 40px; }
+    .rule { grid-template-columns: 1fr; gap: 12px; }
+    .tasks > div { grid-template-columns: 1fr; gap: 8px; }
+    ol.parts > li { grid-template-columns: 40px 1fr; }
+    ol.parts > li > p, ol.parts > li > div { grid-column: 2; }
+    .closing h2 { font-size: 44px; }
+    table.changed { font-size: 14px; }
+    table.changed td:first-child { width: 34%; }
+    .seg button { padding: 0 11px; font-size: 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+    .pulse { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="nav">
+    <a class="mark" href="#" aria-label="Kovo home">
+      <svg width="76" height="28" viewBox="0 0 76 28" aria-hidden="true">
+        <text x="0" y="22" font-family="Familjen Grotesk" font-weight="700" font-size="26" letter-spacing="-0.5" fill="#0B0D10">kovo</text>
+        <line x1="26" y1="25" x2="32" y2="7" stroke="#FFFFFF" stroke-width="3"/>
+      </svg>
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <span class="nav-status" id="navStatus">Test connection</span>
+      <a href="#how">How it works</a>
+      <a href="#proof">Proof report</a>
+      <a href="#developers">Developers</a>
+      <a class="btn btn-sm" href="#developers">Install locally</a>
+    </nav>
+  </header>
+
+  <main>
+  <div class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Privacy for AI agents on BNB Chain</p>
+      <h1>Your AI agent shouldn't reveal everything it does.</h1>
+      <p class="lede">Kovo protects your BNB Chain AI agent in three ways. It sends the agent's requests through Nym, a private network that hides your IP address. It gives the agent a new wallet for spending, separate from the public wallet people know it by. And it removes extra details from its payments that could reveal what the agent was doing.</p>
+      <div class="actions">
+        <a class="btn btn-main" href="#demo">See Kovo in action</a>
+        <a class="btn btn-text" href="#developers">Connect your agent</a>
+      </div>
+      <ul class="points">
+        <li><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5h6M15 5h6" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><rect x="7" y="1" width="8" height="8" rx="1" fill="#F8F9FB" stroke="#DADDE2"/></svg><span><strong>Hide your IP address.</strong> With live Nym, services see Nym's IP instead of yours.</span></li>
+        <li><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5h7M14 5h7" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><path d="M12 1 10 9" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/></svg><span><strong>New wallet each session.</strong> A fresh spending wallet, separate from the public identity.</span></li>
+        <li><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5h20" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="5" r="2.2" fill="#fff" stroke="#0B0D10" stroke-width="1.4"/><circle cx="15" cy="5" r="2.2" fill="#fff" stroke="#DADDE2" stroke-width="1.4"/></svg><span><strong>Fewer payment details.</strong> Extra details that describe what your agent was buying are removed.</span></li>
+        <li><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5h11" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><path d="M13 1v8" stroke="#0B0D10" stroke-width="2" stroke-linecap="round"/><path d="M16 5h5" stroke="#DADDE2" stroke-width="1.6" stroke-dasharray="2 2"/></svg><span><strong>Stops if disconnected.</strong> If the private connection fails, Kovo stops instead of sending directly.</span></li>
+      </ul>
+    </div>
+
+    <div class="visual" id="visual" data-mode="with">
+      <div class="controls">
+        <div class="seg" role="group" aria-label="Show the agent">
+          <button type="button" data-set="with" aria-pressed="true">With Kovo</button>
+          <button type="button" data-set="without" aria-pressed="false">Without Kovo</button>
+          <button type="button" data-set="down" aria-pressed="false">Nym down</button>
+        </div>
+        <button type="button" class="btn btn-text btn-sm newsession" id="newSession">New session</button>
+      </div>
+      <p class="conn" id="conn" aria-live="polite"></p>
+
+      <!-- Desktop: horizontal threads -->
+      <svg class="flow flow-d" viewBox="0 0 640 330" role="img" aria-labelledby="flowTitle">
+        <title id="flowTitle">Your agent's three tasks travel to a data seller, a BSC RPC node and a trade endpoint</title>
+        <rect class="band" x="272" y="40" width="200" height="252" rx="10"/>
+        <rect class="band-edge" x="272.5" y="40.5" width="199" height="251" rx="10"/>
+        <text class="t-label" id="bandLabel" x="372" y="28" text-anchor="middle">Nym mixnet</text>
+
+        <g id="threadsD"></g>
+
+        <line class="cut-gap" x1="238" y1="54" x2="214" y2="276"/>
+        <line class="cut-line" x1="238" y1="54" x2="214" y2="276"/>
+        <g id="stopsD"></g>
+
+        <circle class="node" cx="110" cy="165" r="5"/>
+        <text class="t-md" x="96" y="160" text-anchor="end">Your agent</text>
+        <text class="t-sm" x="96" y="178" text-anchor="end">0x88Cc…7997</text>
+        <text class="t-sm" x="96" y="194" text-anchor="end">public identity</text>
+
+        <g class="wallet-chip">
+          <text class="t-sm" x="226" y="306" text-anchor="middle">New spending wallet</text>
+          <text class="t-md" id="walletD" x="226" y="324" text-anchor="middle">0xEc8a…D74C</text>
+        </g>
+
+        <g class="service-dim">
+          <text class="t-md" x="514" y="81">Data seller</text>
+          <text class="t-sm" x="514" y="99">x402 / B402 paid data</text>
+          <text class="t-md" x="514" y="161">BSC RPC node</text>
+          <text class="t-sm" x="514" y="179">mainnet and testnet</text>
+          <text class="t-md" x="514" y="241">Trade endpoint</text>
+          <text class="t-sm" x="514" y="259">BEP-322 private submission</text>
+        </g>
+        <g id="pulsesD"></g>
+      </svg>
+
+      <!-- Mobile: vertical threads -->
+      <svg class="flow flow-m" viewBox="0 0 340 430" role="img" aria-labelledby="flowTitleM">
+        <title id="flowTitleM">Your agent's three tasks travel down to a data seller, a BSC RPC node and a trade endpoint</title>
+        <rect class="band" x="10" y="176" width="320" height="168" rx="10"/>
+        <rect class="band-edge" x="10.5" y="176.5" width="319" height="167" rx="10"/>
+        <text class="t-label" id="bandLabelM" x="115" y="335" text-anchor="middle">Nym mixnet</text>
+        <g id="threadsM"></g>
+        <line class="cut-gap" x1="36" y1="146" x2="304" y2="124"/>
+        <line class="cut-line" x1="36" y1="146" x2="304" y2="124"/>
+        <g id="stopsM"></g>
+        <circle class="node" cx="170" cy="40" r="5"/>
+        <text class="t-md" x="184" y="30">Your agent</text>
+        <text class="t-sm" x="184" y="47">0x88Cc…7997, public identity</text>
+        <g class="service-dim">
+          <text class="t-md" x="60" y="400" text-anchor="middle">Data seller</text>
+          <text class="t-md" x="170" y="400" text-anchor="middle">BSC RPC</text>
+          <text class="t-md" x="280" y="400" text-anchor="middle">Trades</text>
+          <text class="t-sm" x="60" y="418" text-anchor="middle">x402 / B402</text>
+          <text class="t-sm" x="170" y="418" text-anchor="middle">JSON-RPC</text>
+          <text class="t-sm" x="280" y="418" text-anchor="middle">BEP-322</text>
+        </g>
+        <g id="pulsesM"></g>
+      </svg>
+
+      <div class="sees">
+        <h2>What services see</h2>
+        <dl id="sees"></dl>
+      </div>
+      <p class="note" id="heroNote"></p>
+    </div>
+  </div>
+  </main>
+</div>
+
+<section id="problem">
+  <div class="wrap two">
+    <h2 class="big">Every time your agent goes online, it leaves clues.</h2>
+    <p class="statement">Your agent buys market data, checks BNB Chain, and prepares trades. If it does all of this directly, those services can see the IP address you're connecting from. If it also pays from its public wallet, anyone watching can follow its spending back to it. And the details in its payment requests can reveal what it was buying and why.</p>
+  </div>
+</section>
+
+<section id="how" class="band-mist">
+  <div class="wrap">
+    <h2 class="big">Three kinds of privacy, in one connection.</h2>
+    <p class="intro">Connect your agent to Kovo, and Kovo handles its requests before they go out.</p>
+    <div class="protections">
+      <div>
+        <svg width="132" height="36" viewBox="0 0 132 36" aria-hidden="true"><path d="M2 18h38M92 18h38" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><rect x="40" y="2" width="52" height="32" rx="6" fill="#FFFFFF" stroke="#DADDE2"/><path d="M40 18c10 0 14-10 26-10s16 10 26 10" fill="none" stroke="#0B0D10" stroke-width="1.6"/></svg>
+        <h3>Hide where its requests come from.</h3>
+        <p>Kovo sends those requests through Nym, so the receiving service sees Nym's IP address instead of yours.</p>
+      </div>
+      <div>
+        <svg width="132" height="36" viewBox="0 0 132 36" aria-hidden="true"><circle cx="6" cy="18" r="4" fill="#0B0D10"/><path d="M10 18h46M76 18h46" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><path d="M70 4 62 32" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><circle cx="126" cy="18" r="4" fill="#FFFFFF" stroke="#0B0D10" stroke-width="1.6"/></svg>
+        <h3>Keep its identity separate from its spending.</h3>
+        <p>Kovo creates a new spending wallet for each session. Your agent's public wallet stays out of its payments and trades.</p>
+      </div>
+      <div>
+        <svg width="132" height="36" viewBox="0 0 132 36" aria-hidden="true"><path d="M2 18h128" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><circle cx="40" cy="18" r="5" fill="#FFFFFF" stroke="#0B0D10" stroke-width="1.6"/><circle cx="66" cy="18" r="5" fill="#FFFFFF" stroke="#DADDE2" stroke-width="1.6"/><circle cx="92" cy="18" r="5" fill="#FFFFFF" stroke="#DADDE2" stroke-width="1.6"/></svg>
+        <h3>Leave out unnecessary details.</h3>
+        <p>Kovo removes extra information from payment requests that could reveal what your agent was doing and why.</p>
+      </div>
+    </div>
+    <div class="rule">
+      <svg width="200" height="24" viewBox="0 0 200 24" aria-hidden="true"><path d="M2 12h120" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><path d="M126 3v18" stroke="#0B0D10" stroke-width="2.2" stroke-linecap="round"/><path d="M134 12h64" stroke="#DADDE2" stroke-width="1.6" stroke-dasharray="3 6"/></svg>
+      <div>
+        <h3>Stop if the private connection fails.</h3>
+        <p>If Nym becomes unavailable, Kovo stops your agent's requests instead of sending them directly.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="demo">
+  <div class="wrap">
+    <h2 class="big">See what your agent reveals, with and without Kovo.</h2>
+    <p class="intro">Run the same tasks twice. First, connect directly. Then turn on Kovo and compare the IP address, the wallet, and the payment details each service receives.</p>
+    <div class="demo-grid">
+      <div>
+        <div class="demo-actions">
+          <button class="btn btn-main" type="button">Run the demo</button>
+          <button class="btn" type="button">Test a lost connection</button>
+          <button class="btn btn-text" type="button">Download the report</button>
+        </div>
+        <div class="wallets">
+          <div><span class="muted">Public identity (ERC-8004)</span><b>0x88Cc…7997</b></div>
+          <div><span class="muted">Spending wallet this session (ERC-5564)</span><b>0xEc8a…D74C</b></div>
+          <div><span class="muted">Connection</span><b>Local test connection, not Nym</b></div>
+        </div>
+      </div>
+      <div>
+        <table class="changed">
+          <caption>What changed</caption>
+          <thead><tr><th scope="col">Detail</th><th scope="col">Without Kovo</th><th scope="col">With Kovo</th></tr></thead>
+          <tbody>
+            <tr><td>Wallet used to pay</td><td>0x88Cc…7997</td><td><span class="mark-cut" aria-label="changed"></span>0xEc8a…D74C</td></tr>
+            <tr><td>Wallet used to sign the trade</td><td>0x88Cc…7997</td><td><span class="mark-cut" aria-label="changed"></span>0xEc8a…D74C</td></tr>
+            <tr><td>Payment details the seller received</td><td>“pre-trade-signal”, “CAKE/WBNB 15m alpha snapshot for session strategy”, the page address</td><td><span class="mark-cut" aria-label="changed"></span>None</td></tr>
+            <tr><td>Identifying headers the seller received</td><td>user-agent, accept-language, x-agent-id</td><td><span class="mark-cut" aria-label="changed"></span>None</td></tr>
+            <tr><td>IP address the services saw</td><td>203.0.113.24</td><td>203.0.113.24 (not hidden in this online demo)</td></tr>
+          </tbody>
+        </table>
+        <div class="result">
+          <svg width="60" height="22" viewBox="0 0 60 22" aria-hidden="true"><path d="M2 5h20M2 11h20M2 17h20" stroke="#0B0D10" stroke-width="1.6" stroke-linecap="round"/><path d="M25 2v6M25 8v6M25 14v6" stroke="#0B0D10" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <span>Lost connection: <b>3/3 refused · 0 direct fallbacks</b></span>
+        </div>
+        <p class="note">This online demo uses a local test connection, so it doesn't hide your IP address through Nym. To get that protection, run Kovo on your own computer with Nym.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="covers" class="band-mist">
+  <div class="wrap">
+    <h2 class="big">Protect the everyday work your agent does.</h2>
+    <div class="tasks">
+      <div><h3>Buying market data</h3><p>Your agent signs for paid data with its separate spending wallet, without the extra details that describe what it is buying, and sends the request through Nym.</p></div>
+      <div><h3>Checking BNB Chain</h3><p>Your agent reads blockchain data through Nym, which also handles the lookup of the server's address.</p></div>
+      <div><h3>Preparing trades</h3><p>Your agent uses its separate wallet to prepare and sign PancakeSwap trades, and sends them through Nym.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="proof">
+  <div class="wrap">
+    <h2 class="big">Check the protection yourself.</h2>
+    <p class="intro">Download a report showing which route each request took, the IP address each service saw, how long each request took, and what information was exposed. You can also simulate a lost connection to confirm that Kovo stops your agent instead of exposing it.</p>
+    <ol class="parts">
+      <li><h3>Which route each request took</h3><p>Paid data, chain reads and trades: all through the connection. Four clearnet exceptions listed, each with its reason.</p></li>
+      <li><h3>The IP address each service saw</h3><p>This online demo: not hidden (local test connection). The live Nym report shows a Nym exit instead of the operator's IP.</p></li>
+      <li><h3>What happens when the connection is lost</h3><p>3/3 refused · 0 direct fallbacks. No local address lookups, no payment details sent.</p></li>
+      <li><h3>How long each request took</h3>
+        <div>
+          <p>Measured three times per task, with and without Kovo, on the connection named in the report.</p>
+          <details><summary>Show timings</summary>
+            <table class="changed" style="margin-top:12px">
+              <thead><tr><th scope="col">Task</th><th scope="col">Without Kovo (median)</th><th scope="col">With Kovo (median)</th></tr></thead>
+              <tbody><tr><td>Buying market data</td><td>7 ms</td><td>687 ms</td></tr><tr><td>Checking BNB Chain</td><td>10 ms</td><td>4,152 ms</td></tr><tr><td>Preparing a trade</td><td>11 ms</td><td>2,121 ms</td></tr></tbody>
+            </table>
+          </details>
+        </div>
+      </li>
+    </ol>
+    <div class="proof-actions">
+      <button class="btn" type="button">Download the report (Markdown)</button>
+      <a class="btn btn-text" href="#">JSON</a>
+      <a class="btn btn-text" href="#">Saved live Nym report</a>
+    </div>
+  </div>
+</section>
+
+<section id="developers" class="band-mist">
+  <div class="wrap">
+    <h2 class="big">Add Kovo to the agent you already run.</h2>
+    <p class="intro">Kovo runs on your computer. Connect your agent through Kovo's local proxy, use the SDK in your code, or try it from the command line.</p>
+    <div class="dev-grid">
+      <div>
+        <div class="tabs" role="tablist"><button role="tab" aria-selected="true">Windows PowerShell</button><button role="tab" aria-selected="false">Linux and macOS</button></div>
+        <p class="codehead">Install and check</p>
+<pre>npm install
+npm run kovo -- status</pre>
+        <p class="codehead">Start Nym (WSL2), then the local proxy</p>
+<pre>.\scripts\start-nym-wsl.ps1
+npm run proxy</pre>
+      </div>
+      <div>
+        <p class="codehead" style="margin-top:0">Use the SDK</p>
+<pre>import { createKovoClient } from "./src/sdk";
+
+const kovo = createKovoClient({
+  socks5Url: "socks5h://127.0.0.1:1080",
+  mode: "kovo",
+});
+await kovo.deriveStealthWallet("agent-session");
+await kovo.fetchPaidAlpha(process.env.KOVO_ALPHA_URL!);
+await kovo.rpc("eth_blockNumber");
+await kovo.submitPrivateSwap({ amountInWei: 10n ** 15n });</pre>
+        <p class="codehead">Or call the local proxy from any language</p>
+<pre>curl.exe http://127.0.0.1:8787/alpha</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <h2 class="big">What Kovo protects, and what it doesn't.</h2>
+    <div class="limits">
+      <div>
+        <h3>Kovo protects</h3>
+        <ul>
+          <li>With live Nym, your IP address, hidden from the services your agent contacts.</li>
+          <li>Your agent's public wallet, kept separate from its spending wallet.</li>
+          <li>The extra details in its payments, removed before they leave.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Kovo doesn't</h3>
+        <ul>
+          <li>Transactions on BNB Chain are still public, including trade amounts.</li>
+          <li>Sending money directly from your agent's public wallet to its spending wallet can link the two.</li>
+          <li>In this demo, payments are signed but not settled, trades are simulated, and funding the spending wallet through Privacy Pools is simulated too.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Let people know your agent. Keep its activity to yourself.</h2>
+    <a class="btn btn-main" href="#developers">Connect your agent</a>
+  </div>
+</section>
+
+<footer><div class="wrap">Kovo, a privacy proxy for AI agents on BNB Chain. Built for the BNB Chain Privacy Hackathon, Nym track.</div></footer>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const live = params.get("variant") === "live";
+  const root = document.getElementById("visual");
+  const wallets = ["0xEc8a…D74C", "0xABB2…EA91", "0x48c2…4773", "0xf747…0E74"];
+  let w = 0;
+
+  // Desktop geometry: rows at y, agent node at (110,165), cut near x=226, Nym band 272..472.
+  const rowsD = [85, 165, 245];
+  const braidD = [[262, 44], [40, 292], [70, 268]];
+  const pathD = (y, i, mode) => {
+    const [a, b] = mode === "without" ? [y, y] : braidD[i];
+    return `M110 165 C140 165 140 ${y} 170 ${y} L280 ${y} C340 ${a} 410 ${b} 470 ${y} L505 ${y}`;
+  };
+  const headD = (y) => `M110 165 C140 165 140 ${y} 170 ${y} L222 ${y}`;
+  // Mobile geometry: columns at x, agent node at (170,40), cut near y=135, band 176..344.
+  const colsM = [60, 170, 280];
+  const braidM = [[300, 20], [30, 310], [50, 290]];
+  const pathM = (x, i, mode) => {
+    const [a, b] = mode === "without" ? [x, x] : braidM[i];
+    return `M170 40 C170 70 ${x} 70 ${x} 100 L${x} 184 C${a} 230 ${b} 290 ${x} 336 L${x} 376`;
+  };
+  const headM = (x) => `M170 40 C170 70 ${x} 70 ${x} 100 L${x} 132`;
+
+  const ns = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+  function draw(mode) {
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const [gId, stopsId, pulsesId, keys, full, head, stopAt] of [
+      ["threadsD", "stopsD", "pulsesD", rowsD, pathD, headD, (k) => [222, k - 8, 222, k + 8]],
+      ["threadsM", "stopsM", "pulsesM", colsM, pathM, headM, (k) => [k - 8, 134, k + 8, 134]],
+    ]) {
+      const g = document.getElementById(gId);
+      if (!g.childElementCount) keys.forEach(() => g.append(el("path", { class: "thread tail" })));
+      [...g.children].forEach((p, i) => p.setAttribute("d", full(keys[i], i, mode)));
+      const s = document.getElementById(stopsId);
+      if (!s.childElementCount) keys.forEach((k) => { const [x1, y1, x2, y2] = stopAt(k); s.append(el("line", { class: "stop", x1, y1, x2, y2 })); });
+      const pg = document.getElementById(pulsesId);
+      pg.replaceChildren();
+      if (reduce) continue;
+      keys.forEach((k, i) => {
+        for (let n = 0; n < 2; n++) {
+          const c = el("circle", { class: "pulse", r: 3 });
+          const dur = mode === "down" ? 1.6 : 2.6;
+          const m = el("animateMotion", {
+            dur: `${dur}s`, repeatCount: "indefinite", begin: `-${(i * 0.45 + n * dur / 2 + 0.05).toFixed(2)}s`,
+            path: mode === "down" ? head(k) : full(k, i, mode),
+            keyPoints: "0;1", keyTimes: "0;1", calcMode: "linear",
+          });
+          c.append(m);
+          if (mode === "down") c.append(el("animate", { attributeName: "opacity", values: "1;1;0", keyTimes: "0;0.8;1", dur: `${dur}s`, repeatCount: "indefinite", begin: m.getAttribute("begin") }));
+          pg.append(c);
+        }
+      });
+    }
+  }
+
+  const copy = {
+    without: {
+      conn: "<b>Direct.</b> Requests leave from your IP address.",
+      band: "Direct connection",
+      bandShort: "Direct",
+      rows: [
+        ["IP address", "203.0.113.24, yours", false],
+        ["Wallet used", "0x88Cc…7997, your public identity", false],
+        ["Payment details", "“pre-trade-signal” and what it was buying", false],
+        ["On-chain activity", "Trades signed by your public identity", false],
+      ],
+    },
+    with: {
+      conn: live ? "<b>Live Nym Mixnet.</b> Requests leave through a Nym exit." : "<b>Local test connection, not Nym.</b> Wallet and payment protection are real; your IP is not hidden here.",
+      band: live ? "Nym mixnet" : "Test connection (stands in for Nym)",
+      bandShort: live ? "Nym mixnet" : "Test connection",
+      rows: [
+        ["IP address", live ? "198.51.100.73, a Nym exit" : "203.0.113.24, not hidden in this online demo", live],
+        ["Wallet used", () => `${wallets[w]}, new this session`, true],
+        ["Payment details", "Removed", true],
+        ["On-chain activity", "Public, but under the new wallet", true],
+      ],
+    },
+    down: {
+      conn: "<b>Nym unreachable.</b> Kovo stopped every request. Nothing went out directly.",
+      band: "Nym unreachable",
+      bandShort: "Nym unreachable",
+      rows: [
+        ["IP address", "Nothing sent", true],
+        ["Wallet used", "Nothing sent", true],
+        ["Payment details", "Nothing sent", true],
+        ["On-chain activity", "Nothing sent", true],
+      ],
+    },
+  };
+
+  const dl = document.getElementById("sees");
+  function render(mode, animate) {
+    const c = copy[mode];
+    document.getElementById("conn").innerHTML = c.conn;
+    document.getElementById("bandLabel").textContent = c.band;
+    document.getElementById("bandLabelM").textContent = c.bandShort;
+    document.getElementById("navStatus").textContent = mode === "down" ? "Stopped" : live ? "Live Nym" : "Test connection";
+    document.getElementById("heroNote").textContent = live
+      ? "Running on your computer with live Nym. Payments are signed but not settled; trades are a signed dry run."
+      : "This online demo uses a local test connection, so it doesn't hide your IP address through Nym. To get that protection, run Kovo on your own computer with Nym.";
+    if (!dl.childElementCount) c.rows.forEach(() => { dl.append(document.createElement("dt"), Object.assign(document.createElement("dd"), { innerHTML: '<i class="mark-cut" aria-hidden="true"></i><span></span>' })); });
+    const dds = dl.querySelectorAll("dd"), dts = dl.querySelectorAll("dt");
+    c.rows.forEach(([label, value, changed], i) => {
+      const v = typeof value === "function" ? value() : value;
+      dts[i].textContent = label;
+      const dd = dds[i], span = dd.querySelector("span");
+      const apply = () => { span.textContent = v; dd.classList.toggle("changed", changed); dd.classList.remove("swap"); };
+      if (animate && span.textContent !== v) { setTimeout(() => { dd.classList.add("swap"); setTimeout(apply, 180); }, i * 60); }
+      else apply();
+    });
+    document.getElementById("walletD").textContent = wallets[w];
+  }
+
+  function setMode(mode, animate = true) {
+    root.dataset.mode = mode;
+    document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === mode)));
+    draw(mode);
+    render(mode, animate);
+  }
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.set)));
+  document.getElementById("newSession").addEventListener("click", () => { w = (w + 1) % wallets.length; render(root.dataset.mode, true); });
+  setMode(params.get("mode") || "with", false);
+})();
+</script>
+</body>
+</html>
