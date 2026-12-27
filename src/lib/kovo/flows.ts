@@ -228,16 +228,22 @@ export async function runComparison(opts: {
   urls: FlowUrls;
   sessionLabel?: string;
   swapParams?: SwapParams;
+  /** Called with each session created, e.g. so a report writer can check no key leaked. */
+  onSession?: (s: KovoSession) => void;
 }) {
+  const directSession = createSession({ mode: "direct", identity: opts.identity });
+  const kovoSession = createSession({ mode: "kovo", identity: opts.identity, sessionLabel: opts.sessionLabel });
+  opts.onSession?.(directSession);
+  opts.onSession?.(kovoSession);
   const directRun = await runThreeFlows({
     transport: opts.direct,
-    session: createSession({ mode: "direct", identity: opts.identity }),
+    session: directSession,
     urls: opts.urls,
     swapParams: opts.swapParams,
   });
   const kovoRun = await runThreeFlows({
     transport: opts.kovo,
-    session: createSession({ mode: "kovo", identity: opts.identity, sessionLabel: opts.sessionLabel }),
+    session: kovoSession,
     urls: opts.urls,
     swapParams: opts.swapParams,
   });

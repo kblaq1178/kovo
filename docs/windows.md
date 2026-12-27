@@ -172,6 +172,28 @@ Kovo never sends them directly, and never switches to the Local Mixnet Proxy Har
 
 The client's files live inside WSL2 at `~/.nym/socks5-clients/kovo`.
 
+## Proof report
+
+Runs the three tasks without and with Kovo (three times each by default), the lost-connection
+test, and writes the four-part report as Markdown and JSON:
+
+```powershell
+npm run proof
+```
+
+With live Nym, the report goes to `reports\live-nym\` and needs public seller and simulator URLs
+(`KOVO_PUBLIC_BASE_URL`), because a Nym exit cannot reach `127.0.0.1`. With
+`KOVO_TRANSPORT=harness` it goes to `reports\harness\` and says plainly that it is not live
+Nym traffic. If Kovo stopped every request (Nym not running or not verified), no report is
+written. Options:
+
+```powershell
+npm run proof -- --samples 5 --privacy-pools
+```
+```powershell
+npm run proof -- --out C:\path\to\folder\harness
+```
+
 ## Linux and macOS
 
 Run the client directly with `bash scripts/start-nym.sh` (options: `--provider`, `--reinit`,

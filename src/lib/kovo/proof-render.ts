@@ -1,0 +1,195 @@
+import fs from "node:fs";
+import path from "node:path";
+import { bytesToHex } from "@noble/hashes/utils";
+import { isLoopbackAddress } from "./scrub.js";
+import type { Check, LatencyStats, ProofReport } from "./proof.js";
+
+const esc = (s: unknown) => String(s ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+const row = (cells: unknown[]) => `| ${cells.map(esc).join(" | ")} |`;
+function table(head: string[], rows: unknown[][]): string {
+  return [row(head), row(head.map(() => "---")), ...rows.map(row)].join("\n");
+}
+const result = (c: Check) => (c.pass === null ? "not claimed" : c.pass ? "pass" : "**FAIL**");
+const ms = (s: LatencyStats | null) => (s ? `${s.minMs} / ${s.p50Ms} / ${s.p95Ms} / ${s.maxMs} ms (n=${s.samples})` : "**unmeasured**");
+const yes = (b: boolean | null | undefined) => (b === null || b === undefined ? "n/a" : b ? "yes" : "no");
+
+export function renderProofMarkdown(r: ProofReport): string {
+  const out: string[] = [];
+  const p1 = r.part1_outboundFlows;
+  const p2 = r.part2_sourceIp;
+  const p3 = r.part3_bypassPrevention;
+  const p4 = r.part4_latency;
+
+  out.push(`# Kovo proof report`);
+  out.push("");
+  out.push(`- **Transport:** ${r.transport.label}`);
+  out.push(`- **Generated:** ${r.generatedAt}`);
+  out.push(`- **Runs per mode:** ${r.run.samples}`);
+  out.push("");
+  if (r.transport.state === "harness") {
+    out.push(`> **Not live Nym traffic.** This report was produced with the Local Mixnet Proxy Harness, a local test hop with simulated latency. It does not change the public IP address and does not claim a Nym exit IP.`);
+    out.push("");
+  }
+  out.push(`> ${r.honesty}`);
+  out.push("");
+
+  out.push(`## Part 1. Outbound flows: mixnet or clearnet`);
+  out.push("");
+  out.push(table(
+    ["Flow", "Task", "Route (With Kovo)", "Destinations", "Direct echo IP", "Kovo echo IP", "Completed (without / with)"],
+    p1.flows.map((f) => [f.flow, f.task, f.route, f.destinations.join(", ") || "none (stopped)", f.directEchoIp ?? "unmeasured", f.kovoEchoIp ?? "unmeasured", `${yes(f.completed.direct)} / ${yes(f.completed.kovo)}`]),
+  ));
+  out.push("");
+  out.push(`### Clearnet exceptions`);
+  out.push("");
+  out.push(table(["Exception", "Destination", "Reason"], p1.clearnetExceptions.map((e) => [e.expected ? e.name : `**${e.name}**`, e.destination, e.reason])));
+  out.push("");
+  out.push(`### Coverage`);
+  out.push("");
+  out.push(table(["Item", "Value"], [
+    ["Transport", p1.coverage.transport],
+    ["SOCKS5 with remote DNS (socks5h://)", yes(p1.coverage.socks5h)],
+    ["DNS resolved at the proxy", yes(p1.coverage.remoteDns)],
+    ["Kovo-mode requests through the proxy", p1.coverage.requestsThroughProxy],
+    ["Local DNS queries for destinations", p1.coverage.localDnsQueries],
+    ["Direct requests attempted in Kovo mode", p1.coverage.directEgressAttempts],
+    ["Headers removed in Kovo mode", p1.coverage.scrubbedHeaders.join(", ")],
+  ]));
+  out.push("");
+  out.push(`**DNS check:** ${p1.dnsCheck.verdict}`);
+  out.push("");
+
+  out.push(`## Part 2. Source IP with and without the mixnet`);
+  out.push("");
+  out.push(table(["Direct IP", "Exit IP through Kovo", "Different", "Transport"], [[p2.directIp ?? "unmeasured", p2.exitIps.join(", ") || "unmeasured", yes(p2.differ), p2.transportLabel]]));
+  out.push("");
+  out.push(`**${p2.ipIsolationClaimed ? "IP isolation: proven for this run." : "IP isolation: not claimed for this run."}** ${p2.honesty}`);
+  out.push("");
+  const ev = p2.evidence;
+  out.push(`### Paid data (x402/B402): what the seller received`);
+  out.push("");
+  out.push(table(["Detail", "Without Kovo", "With Kovo"], [
+    ["HTTP 402 challenge", yes(ev.paidData.direct?.http402), yes(ev.paidData.kovo?.http402)],
+    ["Scheme", ev.paidData.direct?.scheme, ev.paidData.kovo?.scheme],
+    ["Receipt verified", yes(ev.paidData.direct?.receiptVerified), yes(ev.paidData.kovo?.receiptVerified)],
+    ["Payer the seller saw", ev.paidData.direct?.sellerPayer, ev.paidData.kovo?.sellerPayer],
+    ["Caller IP the seller saw", ev.paidData.direct?.sellerCallerIp, ev.paidData.kovo?.sellerCallerIp],
+    ["resource_url", ev.paidData.direct?.resourceUrl ?? "not sent", ev.paidData.kovo?.resourceUrl ?? "not sent"],
+    ["description", ev.paidData.direct?.description ?? "not sent", ev.paidData.kovo?.description ?? "not sent"],
+    ["reason", ev.paidData.direct?.reason ?? "not sent", ev.paidData.kovo?.reason ?? "not sent"],
+    ["Settlement", "Payments are signed but not settled.", "Payments are signed but not settled."],
+  ]));
+  out.push("");
+  out.push(`### Chain reads (BSC JSON-RPC)`);
+  out.push("");
+  out.push(table(["Detail", "Without Kovo", "With Kovo"], [
+    ["Account read", ev.rpc.direct ? `${ev.rpc.direct.account} (${ev.rpc.direct.accountRole})` : "n/a", ev.rpc.kovo ? `${ev.rpc.kovo.account} (${ev.rpc.kovo.accountRole})` : "n/a"],
+    ["Mainnet chain ID / block", ev.rpc.direct?.mainnet ? `${ev.rpc.direct.mainnet.chainId} / ${ev.rpc.direct.mainnet.blockNumber}` : "n/a", ev.rpc.kovo?.mainnet ? `${ev.rpc.kovo.mainnet.chainId} / ${ev.rpc.kovo.mainnet.blockNumber}` : "n/a"],
+    ["Testnet chain ID / block", ev.rpc.direct?.testnet ? `${ev.rpc.direct.testnet.chainId} / ${ev.rpc.direct.testnet.blockNumber}` : "n/a", ev.rpc.kovo?.testnet ? `${ev.rpc.kovo.testnet.chainId} / ${ev.rpc.kovo.testnet.blockNumber}` : "n/a"],
+    ["ERC-8004 registry has code (mainnet)", yes(ev.rpc.direct?.mainnet?.registryHasCode), yes(ev.rpc.kovo?.mainnet?.registryHasCode)],
+    ["PancakeSwap quote, 0.001 BNB to CAKE (wei)", ev.rpc.direct?.quoteAmountOut ?? "n/a", ev.rpc.kovo?.quoteAmountOut ?? "n/a"],
+  ]));
+  out.push("");
+  out.push(`### Trade (PancakeSwap V2, BEP-322 submission)`);
+  out.push("");
+  out.push(table(["Detail", "Without Kovo", "With Kovo"], [
+    ["Wallet that signed", ev.swap.direct?.signer ?? "n/a", ev.swap.kovo?.signer ?? "n/a"],
+    ["Simulation succeeded", yes(ev.swap.direct?.simulationOk), yes(ev.swap.kovo?.simulationOk)],
+    ["Balance override used in simulation", yes(ev.swap.direct?.balanceOverrideUsed), yes(ev.swap.kovo?.balanceOverrideUsed)],
+    ["Gas limit from", ev.swap.direct?.gasSource ?? "n/a", ev.swap.kovo?.gasSource ?? "n/a"],
+    ["Submission accepted (dry run)", yes(ev.swap.direct?.submissionAccepted), yes(ev.swap.kovo?.submissionAccepted)],
+    ["Broadcast", "no: signed dry run, not broadcast", "no: signed dry run, not broadcast"],
+  ]));
+  out.push("");
+
+  out.push(`## Part 3. Routing bypass prevention`);
+  out.push("");
+  const ks = p3.killSwitch;
+  out.push(`Lost-connection test: Kovo was pointed at the closed endpoint \`${ks.closedEndpoint}\` (reachable: ${yes(ks.endpointReachable)}) and the three full flows were run.`);
+  out.push("");
+  out.push(table(["Flow", "Refused", "Error", "Direct fallback"], ks.results.map((x) => [x.flow, yes(x.refused), x.errorName ?? "none", yes(x.directFallback)])));
+  out.push("");
+  out.push(`**Result: ${ks.summary}** (${ks.passed ? "pass" : "FAIL"})`);
+  out.push("");
+  out.push(table(["Check", "Result", "Detail"], [p3.dnsLeakCheck, ...p3.metadataLeakCheck, p3.directEgressCheck].map((c) => [c.name, result(c), c.detail])));
+  out.push("");
+
+  out.push(`## Part 4. Latency for three flows`);
+  out.push("");
+  out.push(`Transport: ${p4.transportLabel}. Each cell is min / median (p50) / p95 / max over completed runs. Flows without samples are marked **unmeasured**.`);
+  out.push("");
+  out.push(table(["Flow", "Without Kovo", "With Kovo", "Median overhead"], p4.flows.map((f) => [f.flow, ms(f.direct), ms(f.kovo), f.medianOverheadMs === null ? "**unmeasured**" : `${f.medianOverheadMs >= 0 ? "+" : ""}${f.medianOverheadMs} ms`])));
+  out.push("");
+
+  out.push(`## Summary of checks`);
+  out.push("");
+  out.push(table(["Check", "Result", "Detail"], r.summary.map((c) => [c.name, result(c), c.detail])));
+  out.push("");
+
+  out.push(`## Appendix: identity and funding`);
+  out.push("");
+  out.push(table(["Detail", "Without Kovo", "With Kovo"], r.appendix_identityAndFunding.rows.map((x) => [x.detail, x.direct, x.kovo])));
+  out.push("");
+  const fr = r.appendix_identityAndFunding.fundingReceipt;
+  if (fr) {
+    out.push(`**Privacy Pools funding (Simulated).** Commitment \`${fr.commitment}\`, nullifier hash \`${fr.nullifierHash}\`, association-set root \`${fr.associationSet.root}\` (${fr.associationSet.size} members), inclusion proof ${fr.inclusionProof.verified ? "verifies" : "fails"}. No deposit transaction: ${fr.note}`);
+    out.push("");
+  }
+  out.push(`### What changed`);
+  out.push("");
+  out.push(table(["Detail", "Without Kovo", "With Kovo", "Changed"], r.whatChanged.map((c) => [c.detail, c.withoutKovo, c.withKovo, c.changed ? "yes" : "no"])));
+  out.push("");
+  out.push(`## Limits`);
+  out.push("");
+  for (const l of r.limits) out.push(`- ${l}`);
+  out.push("");
+  return out.join("\n");
+}
+
+export function reportToJson(r: ProofReport): string {
+  return JSON.stringify(r, (_k, val) => (typeof val === "bigint" ? val.toString() : val), 2) + "\n";
+}
+
+/** Throws if any given secret (private key bytes) appears in the text, in any hex case. */
+export function assertNoSecrets(text: string, secrets: Uint8Array[]): void {
+  const t = text.toLowerCase();
+  for (const s of secrets) {
+    const hex = bytesToHex(s).toLowerCase();
+    if (hex.length >= 32 && t.includes(hex)) throw new Error("Refusing to write the report: it contains private key material");
+  }
+}
+
+export type ReportKind = "live-nym" | "harness";
+
+/** Which folder a report belongs in, or why it cannot be written. */
+export function reportKind(r: ProofReport): ReportKind {
+  if (r.transport.state === "harness") return "harness";
+  if (r.transport.state === "live-nym") {
+    const loop = [r.run.destinations.alphaUrl, r.run.destinations.bep322Url].filter((u) => {
+      const h = new URL(u).hostname.replace(/^\[|\]$/g, "");
+      return h === "localhost" || isLoopbackAddress(h);
+    });
+    if (loop.length) throw new Error(`Refusing to write a live Nym report: ${loop.join(", ")} is a loopback address that a Nym exit cannot reach. Set KOVO_PUBLIC_BASE_URL.`);
+    if (!r.part2_sourceIp.ipIsolationClaimed) throw new Error("Refusing to write a live Nym report: not every flow's exit IP was proven to differ from the direct IP.");
+    return "live-nym";
+  }
+  throw new Error(`Refusing to write a report: Kovo stopped every request (${r.transport.label}). Start the Nym client, or set KOVO_TRANSPORT=harness for a labelled harness run.`);
+}
+
+export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[] } = {}) {
+  const kind = reportKind(r);
+  const dir = path.resolve(opts.outDir ?? path.join(opts.reportsDir ?? "reports", kind));
+  const parts = dir.split(/[\\/]+/);
+  if (kind !== "live-nym" && parts.includes("live-nym")) throw new Error("Refusing to write a harness report into a live-nym folder.");
+  if (kind === "live-nym" && parts.includes("harness")) throw new Error("Refusing to write a live Nym report into a harness folder.");
+  const md = renderProofMarkdown(r);
+  const json = reportToJson(r);
+  assertNoSecrets(md, opts.secrets ?? []);
+  assertNoSecrets(json, opts.secrets ?? []);
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = r.generatedAt.replace(/[:.]/g, "-");
+  const base = path.join(dir, `kovo-proof-${kind}-${stamp}`);
+  fs.writeFileSync(`${base}.md`, md);
+  fs.writeFileSync(`${base}.json`, json);
+  return { kind, markdownPath: `${base}.md`, jsonPath: `${base}.json` };
+}
