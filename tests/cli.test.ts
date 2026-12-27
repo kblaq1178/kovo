@@ -144,7 +144,7 @@ describe("kovo CLI", () => {
 
   it("serve-demo: serves only the demo seller and trade simulator", async () => {
     const seen: Record<string, number> = {};
-    const r = await kovo(["serve-demo", "--port", "0"], {}, {
+    const r = await kovo(["serve-demo", "--port", "0", "--trust-proxy"], {}, {
       untilStdout: /Demo seller:\s+(http:\/\/127\.0\.0\.1:\d+)[\s\S]*Ctrl\+C/,
       then: async (out) => {
         const base = /Demo seller:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(out)![1];
@@ -154,11 +154,12 @@ describe("kovo CLI", () => {
         seen.root = (await fetch(`${base}/`)).status;
         // A tunnel connects from this machine and adds X-Forwarded-For: the seller must use it
         // as the caller IP and not report it as an identifying header the agent sent.
-        const viaTunnel = await (await fetch(`${base}/api/v1/alpha`, { headers: { "x-forwarded-for": "198.51.100.73" } })).json() as { observationId: string };
-        seen.tunnelObservation = viaTunnel.observationId ? 1 : 0;
+        const viaTunnel = await (await fetch(`${base}/api/v1/alpha`, { headers: { "x-forwarded-for": "198.51.100.73" } })).json() as { forwardedHeaders: string };
+        seen.trusted = viaTunnel.forwardedHeaders === "trusted" ? 1 : 0;
       },
     });
-    expect(seen).toEqual({ alpha: 402, bep322: 200, observations: 404, root: 404, tunnelObservation: 1 });
+    expect(seen).toEqual({ alpha: 402, bep322: 200, observations: 404, root: 404, trusted: 1 });
+    expect(r.stdout).toContain("Forwarding headers: trusted (configured to run behind a tunnel)");
     expect(r.stdout).toContain("never broadcasts");
     expect(r.code).toBe(0);
   });

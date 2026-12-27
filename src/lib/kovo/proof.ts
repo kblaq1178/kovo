@@ -117,6 +117,8 @@ export interface ProofReport {
         description: string | null;
         reason: string | null;
         settlement: string;
+        /** "trusted" only when the seller was configured to run behind a tunnel or host. */
+        forwardedHeaders: "trusted" | "not-trusted" | null;
       } | null>;
       rpc: Record<"direct" | "kovo", {
         accountRole: string;
@@ -134,6 +136,7 @@ export interface ProofReport {
         dryRun: boolean;
         broadcast: false;
         note: string;
+        forwardedHeaders: "trusted" | "not-trusted" | null;
       } | null>;
     };
   };
@@ -266,6 +269,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
       description: d.sellerObserved?.description ?? null,
       reason: d.sellerObserved?.reason ?? null,
       settlement: "signed authorization (not settled)",
+      forwardedHeaders: d.sellerObserved?.forwardedHeaders ?? null,
     };
   };
   const rpcEv = (run: FlowRun) => {
@@ -291,6 +295,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
       dryRun: d.submission.result?.dryRun === true,
       broadcast: false as const,
       note: "Signed dry run, not broadcast.",
+      forwardedHeaders: d.submission.observed?.forwardedHeaders ?? null,
     };
   };
 

@@ -168,7 +168,7 @@ Open `http://localhost:3000`. Without Nym running, the page says so and Kovo-mod
 | `proof [--out DIR] [--samples N] [--redact-direct-ip]` | Writes the four-part report (Markdown and JSON). Same as `npm run proof` |
 | `proxy [--port 8787]` | Starts the local proxy on 127.0.0.1 |
 | `identity` | Reads the public identity wallet, separately from spending runs |
-| `serve-demo [--port 8790]` | Serves only the demo seller and trade simulator (for a live Nym run) |
+| `serve-demo [--port 8790] [--trust-proxy]` | Serves only the demo seller and trade simulator (for a live Nym run; `--trust-proxy` behind the tunnel) |
 
 Add `--json` to `status`, `stealth`, `run` or `identity` for machine-readable output.
 
@@ -201,7 +201,7 @@ Always Kovo mode; the agent's own headers are never forwarded; HTTP 503 with `fa
 
 ### Settings
 
-See [.env.example](.env.example). The main ones: `NYM_SOCKS5_URL` (must be `socks5h://`), `KOVO_TRANSPORT` (`nym` or `harness`), `KOVO_REQUIRE_LIVE_NYM`, `BSC_RPC_URL`, `BSC_TESTNET_RPC_URL`, `IP_ECHO_URL`, `KOVO_PUBLIC_BASE_URL`, `KOVO_ALPHA_URL`, `KOVO_BEP322_URL`.
+See [.env.example](.env.example). The main ones: `NYM_SOCKS5_URL` (must be `socks5h://`), `KOVO_TRANSPORT` (`nym` or `harness`), `KOVO_REQUIRE_LIVE_NYM`, `BSC_RPC_URL`, `BSC_TESTNET_RPC_URL`, `IP_ECHO_URL`, `KOVO_PUBLIC_BASE_URL`, `KOVO_ALPHA_URL`, `KOVO_BEP322_URL`, `KOVO_TRUST_PROXY` (only behind a tunnel or hosting proxy).
 
 ## Tests
 

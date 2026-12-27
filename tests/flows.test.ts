@@ -266,12 +266,23 @@ describe("Flow 3: PancakeSwap V2 trade dry run", () => {
   });
 });
 
-describe("demo services behind a local tunnel", () => {
-  it("treat X-Forwarded-For from a loopback hop as transport, recording the forwarded caller IP", async () => {
+describe("demo services and forwarding headers", () => {
+  const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendPrivateTransaction", params: [] });
+  it("not configured: the tunnel's X-Forwarded-For counts as a caller header", async () => {
     await fetch(`${demo.baseUrl}/api/v1/alpha`, { headers: { "x-forwarded-for": "198.51.100.73" } });
-    expect(demo.seller.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", identifyingHeaders: {} });
-    await fetch(`${demo.baseUrl}/api/v1/bep322`, { method: "POST", headers: { "x-forwarded-for": "198.51.100.73" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendPrivateTransaction", params: [] }) });
-    expect(demo.simulator.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", identifyingHeaders: {} });
+    expect(demo.seller.observations.at(-1)).toMatchObject({ callerIp: "127.0.0.1", forwardedHeaders: "not-trusted", identifyingHeaders: { "x-forwarded-for": "198.51.100.73" } });
+  });
+
+  it("configured to run behind a tunnel: the forwarded caller IP is recorded and the header is not counted", async () => {
+    const tunnelled = await startDemoServer({ trustProxy: true });
+    try {
+      await fetch(`${tunnelled.baseUrl}/api/v1/alpha`, { headers: { "x-forwarded-for": "198.51.100.73" } });
+      expect(tunnelled.seller.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", forwardedHeaders: "trusted", identifyingHeaders: {} });
+      await fetch(`${tunnelled.baseUrl}/api/v1/bep322`, { method: "POST", headers: { "x-forwarded-for": "198.51.100.73" }, body: rpc });
+      expect(tunnelled.simulator.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", forwardedHeaders: "trusted", identifyingHeaders: {} });
+    } finally {
+      await tunnelled.close();
+    }
   });
 });
 

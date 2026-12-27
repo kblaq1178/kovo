@@ -5,7 +5,7 @@
 .DESCRIPTION
   Run this only after the approved steps in docs/live-nym-verification.md:
     window 1: the Nym client in WSL2      (scripts\start-nym-wsl.ps1)
-    window 2: the demo seller + simulator (npm run kovo -- serve-demo)
+    window 2: the demo seller + simulator (npm run kovo -- serve-demo --trust-proxy)
     window 3: a temporary HTTPS tunnel to 127.0.0.1:8790 only
   This script starts nothing itself. It checks, in order, and stops at the first problem:
     1. the tunnel URL is HTTPS and public,
@@ -39,17 +39,32 @@ try { $u = [System.Uri]$TunnelUrl } catch { Stop-Run "Not a valid URL: $TunnelUr
 if ($u.Scheme -ne "https") { Stop-Run "The tunnel URL must start with https://" }
 if ($u.Host -match '^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[?::1)') { Stop-Run "The tunnel URL must be a public address, not $($u.Host)" }
 
-# 2. The tunnel must reach the demo seller, which answers an unpaid request with HTTP 402.
+# 2. The tunnel must reach the demo seller, which answers an unpaid request with HTTP 402, and the
+#    seller must be configured to trust the tunnel's forwarding headers (serve-demo --trust-proxy).
 Write-Host "Checking the tunnel reaches the demo seller..."
 $status = 0
+$body = ""
 try {
   $r = Invoke-WebRequest -Uri "$TunnelUrl/api/v1/alpha" -UseBasicParsing -TimeoutSec 30
   $status = [int]$r.StatusCode
+  $body = $r.Content
 } catch {
-  if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode } else { Stop-Run "The tunnel did not answer: $($_.Exception.Message)" }
+  if (-not $_.Exception.Response) { Stop-Run "The tunnel did not answer: $($_.Exception.Message)" }
+  $status = [int]$_.Exception.Response.StatusCode
+  if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+    $body = $_.ErrorDetails.Message                      # PowerShell 7
+  } else {
+    try {                                                # Windows PowerShell 5.1
+      $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+      $body = $reader.ReadToEnd()
+    } catch { $body = "" }
+  }
 }
-if ($status -ne 402) { Stop-Run "Expected HTTP 402 from $TunnelUrl/api/v1/alpha, got $status. Is 'npm run kovo -- serve-demo' running, and does the tunnel point at 127.0.0.1:8790?" }
-Write-Host "  Tunnel OK (HTTP 402 payment challenge)."
+if ($status -ne 402) { Stop-Run "Expected HTTP 402 from $TunnelUrl/api/v1/alpha, got $status. Is 'npm run kovo -- serve-demo --trust-proxy' running, and does the tunnel point at 127.0.0.1:8790?" }
+$forwarded = ""
+try { $forwarded = ($body | ConvertFrom-Json).forwardedHeaders } catch { $forwarded = "" }
+if ($forwarded -ne "trusted") { Stop-Run "The demo seller does not trust the tunnel's forwarding headers. Restart it with: npm run kovo -- serve-demo --trust-proxy" }
+Write-Host "  Tunnel OK (HTTP 402 payment challenge; seller configured to run behind the tunnel)."
 
 # Settings for this window only.
 $env:KOVO_TRANSPORT = "nym"

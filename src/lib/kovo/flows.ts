@@ -207,7 +207,7 @@ export function compareRuns(direct: FlowRun, kovo: FlowRun): ComparisonRow[] {
     { detail: "Wallet used to pay", withoutKovo: show(dPaid?.receipt?.payer), withKovo: show(kPaid?.receipt?.payer) },
     { detail: "Wallet used to sign the trade", withoutKovo: show(dSwap?.signedTx.recoveredSigner), withKovo: show(kSwap?.signedTx.recoveredSigner) },
     { detail: "Public identity pays and signs", withoutKovo: direct.session.identityIsSpender ? "yes" : "no", withKovo: kovo.session.identityIsSpender ? "yes" : "no" },
-    { detail: "IP address the seller saw", withoutKovo: show(dObs?.callerIp), withKovo: show(kObs?.callerIp) },
+    { detail: "IP address the seller saw", withoutKovo: dObs?.callerIp ?? "not recorded", withKovo: kObs?.callerIp ?? "not recorded" },
     { detail: "resource_url the seller received", withoutKovo: show(dObs?.resourceUrl), withKovo: show(kObs?.resourceUrl) },
     { detail: "description the seller received", withoutKovo: show(dObs?.description), withKovo: show(kObs?.description) },
     { detail: "reason the seller received", withoutKovo: show(dObs?.reason), withKovo: show(kObs?.reason) },

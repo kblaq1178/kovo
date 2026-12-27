@@ -25,9 +25,13 @@ Kovo's own three flows through live Nym. The steps below run only after approval
   IP, the IP the seller observed in the Without-Kovo run, and any sentence that mentions it. The
   Nym exit IPs and the "Different: yes" result stay. Kovo then re-reads both files, refuses them if
   the address is still present, and lists every IP address left (expected: only Nym exit IPs).
-- **Tunnel headers:** the tunnel adds `X-Forwarded-For` to every request. The demo services use it
-  only as the caller's IP (so the seller records the Nym exit in the With-Kovo run) and never count
-  it as an identifying header the agent sent.
+- **Tunnel headers:** the tunnel adds `X-Forwarded-For` to every request. The demo services trust it
+  only because they are explicitly started with `--trust-proxy`: they then take the caller's IP from
+  it (so the seller records the Nym exit in the With-Kovo run) and do not count it as an identifying
+  header the agent sent. Without that setting they ignore it for the caller IP and count it as a
+  caller header. `live-nym-run.ps1` refuses to run unless the seller reports that it trusts the
+  tunnel, and the report records it ("Forwarding headers trusted by the seller / by the trade
+  endpoint").
 
 ## The tunnel
 
@@ -50,10 +54,11 @@ Four PowerShell windows, all in the Kovo folder.
 powershell -ExecutionPolicy Bypass -File .\scripts\start-nym-wsl.ps1
 ```
 
-**Window 2: the demo seller and trade simulator only.** Leave it open.
+**Window 2: the demo seller and trade simulator only,** configured to run behind the tunnel.
+Leave it open.
 
 ```powershell
-npm run kovo -- serve-demo
+npm run kovo -- serve-demo --trust-proxy
 ```
 
 **Window 3: the temporary tunnel** (install once with `winget install --id Cloudflare.cloudflared`).

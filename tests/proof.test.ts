@@ -135,6 +135,15 @@ describe("four-part proof report", () => {
     expect(ev.swap.kovo!.signer).toBe(ev.paidData.kovo!.sellerPayer);
   });
 
+  it("records whether the seller and trade endpoint trusted forwarding headers", () => {
+    const ev = report.part2_sourceIp.evidence;
+    expect(ev.paidData.kovo!.forwardedHeaders).toBe("not-trusted");
+    expect(ev.swap.kovo!.forwardedHeaders).toBe("not-trusted");
+    const md = renderProofMarkdown(report);
+    expect(md).toContain("| Forwarding headers trusted by the seller | no | no |");
+    expect(md).toContain("| Forwarding headers trusted by the trade endpoint | no | no |");
+  });
+
   it("Part 3 includes the lost-connection test, DNS and metadata leak checks", () => {
     const p3 = report.part3_bypassPrevention;
     expect(p3.killSwitch.summary).toBe("3/3 refused · 0 direct fallbacks");

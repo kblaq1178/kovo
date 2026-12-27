@@ -63,9 +63,11 @@ Any other direct request in Kovo mode is blocked and counted; the report lists i
 
 ## Trust notes for the demo services
 
-- The demo seller records the caller IP from the first non-loopback `X-Forwarded-For` entry, which
-  a client can set. It is used only to show what the seller observed, never for routing.
-- Forwarding headers added by a tunnel or hosting proxy in front of the demo services are not
-  counted as identifying headers the agent sent; a forwarding header the agent sends itself is.
+- The demo seller and trade simulator trust `X-Forwarded-For` **only when explicitly configured**
+  to run behind a tunnel or hosting proxy (`KOVO_TRUST_PROXY=1`, or `serve-demo --trust-proxy`).
+  Then the caller IP comes from its first non-loopback entry and the header is not counted as one
+  the agent sent. Otherwise the caller IP is the connection's own address and a non-loopback
+  forwarding header counts as an identifying header the caller sent. Every report records which
+  rule applied. The caller IP is used only to show what the service observed, never for routing.
 - The website never trusts forwarded host headers. Flows 1 and 3 use `KOVO_PUBLIC_BASE_URL` when it
   is set, otherwise the server's own loopback address.

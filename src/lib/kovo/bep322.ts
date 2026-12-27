@@ -6,7 +6,7 @@
  */
 import { keccak256, parseTransaction, recoverTransactionAddress, type Address, type Hex, type TransactionSerialized } from "viem";
 import { IDENTIFYING_HEADERS } from "./scrub";
-import { callerIpOf, countsAsCallerHeader, type SimpleRequest, type SimpleResponse } from "./seller";
+import { callerIpOf, countsAsCallerHeader, type ForwardedHeaders, type SimpleRequest, type SimpleResponse } from "./seller";
 
 export const BEP322_PATH = "/api/v1/bep322";
 export const DRY_RUN_NOTE = "Signed dry run, not broadcast.";
@@ -33,6 +33,8 @@ export interface SubmissionObservation {
   method: string;
   signer: Address | null;
   identifyingHeaders: Record<string, string>;
+  /** Whether this endpoint was configured to trust forwarding headers (behind a tunnel or host). */
+  forwardedHeaders: ForwardedHeaders;
   accepted: boolean;
   error: string | null;
 }
@@ -50,6 +52,12 @@ function extractRawTxs(method: string, params: unknown): Hex[] {
 
 export class Bep322Simulator {
   readonly observations: SubmissionObservation[] = [];
+  readonly trustProxy: boolean;
+
+  /** trustProxy: trust X-Forwarded-For (only behind a tunnel or hosting proxy). Default false. */
+  constructor(opts: { trustProxy?: boolean } = {}) {
+    this.trustProxy = opts.trustProxy === true;
+  }
 
   async handle(req: SimpleRequest): Promise<SimpleResponse> {
     let id: unknown = null;
@@ -59,10 +67,19 @@ export class Bep322Simulator {
     for (const n of IDENTIFYING_HEADERS) {
       const v = headers[n];
       if (!v) continue;
-      if (!countsAsCallerHeader(req, n, v)) continue;
+      if (!countsAsCallerHeader(n, v, this.trustProxy)) continue;
       identifying[n] = v;
     }
-    const obs: SubmissionObservation = { at: new Date().toISOString(), callerIp: callerIpOf(req), method: "", signer: null, identifyingHeaders: identifying, accepted: false, error: null };
+    const obs: SubmissionObservation = {
+      at: new Date().toISOString(),
+      callerIp: callerIpOf(req, this.trustProxy),
+      method: "",
+      signer: null,
+      identifyingHeaders: identifying,
+      forwardedHeaders: this.trustProxy ? "trusted" : "not-trusted",
+      accepted: false,
+      error: null,
+    };
     const reply = (body: unknown, status = 200): SimpleResponse => {
       this.observations.push(obs);
       if (this.observations.length > 500) this.observations.shift();

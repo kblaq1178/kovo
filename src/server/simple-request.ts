@@ -5,16 +5,14 @@ export async function toSimpleRequest(request: Request): Promise<SimpleRequest> 
   const u = new URL(request.url);
   const headers: Record<string, string> = {};
   request.headers.forEach((v, k) => (headers[k] = v));
-  const forwarded = headers["x-forwarded-for"]?.split(",")[0]?.trim();
+  // Route handlers do not see the socket. The caller IP comes from forwarding headers only when
+  // the seller is configured to trust them (KOVO_TRUST_PROXY=1); see callerIpOf.
   return {
     method: request.method,
     path: u.pathname + u.search,
     headers,
     body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.text(),
-    remoteAddress: forwarded || headers["x-real-ip"] || undefined,
-    // Route handlers always sit behind the Next.js server (and often a hosting proxy), which add
-    // the forwarding headers themselves.
-    forwardedByProxy: true,
+    remoteAddress: undefined,
   };
 }
 

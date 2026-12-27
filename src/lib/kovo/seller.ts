@@ -26,20 +26,25 @@ export interface SimpleRequest {
   path: string;
   headers: Record<string, string>;
   body?: string;
+  /** The network peer of this connection, when the server knows it. */
   remoteAddress?: string;
-  /**
-   * True when the request reached this handler through a proxy in front of it (a tunnel, a
-   * hosting load balancer, the Next.js server). Forwarding headers were then added by that hop,
-   * not by the caller, so they are used only for the caller IP, never counted as identifying
-   * headers the agent sent.
-   */
-  forwardedByProxy?: boolean;
 }
 
-/** Whether a header the seller received counts as an identifying header the caller sent. */
-export function countsAsCallerHeader(req: SimpleRequest, name: string, value: string): boolean {
+/**
+ * How the demo services treat forwarding headers (X-Forwarded-For). They are trusted only when
+ * explicitly configured (KOVO_TRUST_PROXY=1, or `kovo serve-demo --trust-proxy`), because the
+ * services then run behind a tunnel or hosting proxy that adds them.
+ *   trusted:     the caller IP is taken from them, and they are not counted as headers the
+ *                caller sent (the proxy added them).
+ *   not-trusted: the caller IP is the connection's own peer address, and a non-loopback
+ *                forwarding header is counted as an identifying header the caller sent.
+ */
+export type ForwardedHeaders = "trusted" | "not-trusted";
+
+/** Whether a header the service received counts as an identifying header the caller sent. */
+export function countsAsCallerHeader(name: string, value: string, trustProxy: boolean): boolean {
   if (name !== "x-forwarded-for") return true;
-  if (req.forwardedByProxy) return false;
+  if (trustProxy) return false;
   return !value.split(",").every((ip) => isLoopbackAddress(ip));
 }
 export interface SimpleResponse {
@@ -63,6 +68,8 @@ export interface SellerObservation {
   description: string | null;
   reason: string | null;
   identifyingHeaders: Record<string, string>;
+  /** Whether this seller was configured to trust forwarding headers (behind a tunnel or host). */
+  forwardedHeaders: ForwardedHeaders;
   authorizationFields: string[];
   embeddedChallenge: boolean;
   http402Issued: boolean;
@@ -90,6 +97,8 @@ export interface SellerOptions {
   recipient?: Address;
   ttlSeconds?: number;
   now?: () => number; // ms
+  /** Trust X-Forwarded-For (only when running behind a tunnel or hosting proxy). Default false. */
+  trustProxy?: boolean;
 }
 
 function lower(headers: Record<string, string>): Record<string, string> {
@@ -98,14 +107,17 @@ function lower(headers: Record<string, string>): Record<string, string> {
   return out;
 }
 
-/** Caller IP as the seller sees it; forwarding headers that only a loopback hop added are ignored. */
-export function callerIpOf(req: SimpleRequest): string | null {
-  const h = lower(req.headers);
-  const xff = (h["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const external = xff.find((ip) => !isLoopbackAddress(ip));
-  if (external) return external;
-  const sock = req.remoteAddress?.replace(/^::ffff:/, "") ?? null;
-  return sock;
+/**
+ * Caller IP as the service sees it. Forwarding headers are read only when trusted (configured);
+ * otherwise only the connection's own peer address counts.
+ */
+export function callerIpOf(req: SimpleRequest, trustProxy: boolean): string | null {
+  if (trustProxy) {
+    const xff = (lower(req.headers)["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const external = xff.find((ip) => !isLoopbackAddress(ip));
+    if (external) return external;
+  }
+  return req.remoteAddress?.replace(/^::ffff:/, "") || null;
 }
 
 function firstOf(h: Record<string, string>, names: string[]): string | null {
@@ -119,6 +131,7 @@ export function demoSellerAddress(): Address {
 
 export class AlphaSeller {
   readonly recipient: Address;
+  readonly trustProxy: boolean;
   private macKey: Uint8Array;
   private ttl: number;
   private now: () => number;
@@ -128,6 +141,7 @@ export class AlphaSeller {
 
   constructor(opts: SellerOptions = {}) {
     this.recipient = opts.recipient ?? demoSellerAddress();
+    this.trustProxy = opts.trustProxy === true;
     this.macKey =
       opts.macKey === undefined ? randomBytes(32) : typeof opts.macKey === "string" ? utf8ToBytes(opts.macKey) : opts.macKey;
     this.ttl = opts.ttlSeconds ?? 120;
@@ -151,14 +165,15 @@ export class AlphaSeller {
     for (const name of IDENTIFYING_HEADERS) {
       const v = h[name];
       if (!v) continue;
-      if (!countsAsCallerHeader(req, name, v)) continue;
+      if (!countsAsCallerHeader(name, v, this.trustProxy)) continue;
       identifying[name] = v;
     }
     return {
       id: prior?.id ?? `obs_${Buffer.from(randomBytes(6)).toString("hex")}`,
       at: prior?.at ?? new Date(this.now()).toISOString(),
       nonce: prior?.nonce ?? null,
-      callerIp: callerIpOf(req) ?? prior?.callerIp ?? null,
+      callerIp: callerIpOf(req, this.trustProxy) ?? prior?.callerIp ?? null,
+      forwardedHeaders: this.forwardedHeaders,
       payer: prior?.payer ?? null,
       resourceUrl: firstOf(h, ["x-resource-url", "resource-url", "x-kovo-resource-url"]) ?? prior?.resourceUrl ?? null,
       description: firstOf(h, ["x-description", "description", "x-kovo-description"]) ?? prior?.description ?? null,
@@ -178,6 +193,10 @@ export class AlphaSeller {
     else this.observations.push(o);
     if (this.observations.length > 500) this.observations.splice(0, this.observations.length - 500);
     return o;
+  }
+
+  get forwardedHeaders(): ForwardedHeaders {
+    return this.trustProxy ? "trusted" : "not-trusted";
   }
 
   findObservation(id: string): SellerObservation | undefined {
@@ -200,7 +219,7 @@ export class AlphaSeller {
       obs.http402Issued = true;
       this.issued.set(challenge.nonce, { challenge, obs: this.record(obs) });
       const enc = encodeHeaderJson(challenge);
-      return this.json(402, { error: "payment-required", challenge, observationId: obs.id }, {
+      return this.json(402, { error: "payment-required", challenge, observationId: obs.id, forwardedHeaders: this.forwardedHeaders }, {
         "x-payment-required": enc,
         "payment-required": enc,
       });

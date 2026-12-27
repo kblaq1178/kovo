@@ -92,7 +92,7 @@ describe("x402/B402 seller", () => {
   });
 
   it("records the caller IP, ignoring forwarding headers that only loopback hops added", async () => {
-    const seller = new AlphaSeller({ macKey: "k" });
+    const seller = new AlphaSeller({ macKey: "k", trustProxy: true });
     await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "127.0.0.1" }, remoteAddress: "::ffff:203.0.113.5" });
     expect(seller.observations.at(-1)).toMatchObject({ callerIp: "203.0.113.5", identifyingHeaders: {} });
     await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.9, 127.0.0.1" }, remoteAddress: "127.0.0.1" });
@@ -100,17 +100,25 @@ describe("x402/B402 seller", () => {
   });
 });
 
-describe("forwarding headers added by a proxy in front of the seller", () => {
-  it("are used for the caller IP but never counted as headers the agent sent", async () => {
+describe("forwarding headers: trusted only when configured", () => {
+  it("by default, the caller IP is the connection's peer and X-Forwarded-For counts as a caller header", async () => {
     const seller = new AlphaSeller({ macKey: "k" });
-    await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.73" }, remoteAddress: "127.0.0.1", forwardedByProxy: true });
-    expect(seller.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", identifyingHeaders: {} });
+    const r = await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.73" }, remoteAddress: "::ffff:127.0.0.1" });
+    expect(JSON.parse(r.body).forwardedHeaders).toBe("not-trusted");
+    expect(seller.observations.at(-1)).toMatchObject({ callerIp: "127.0.0.1", forwardedHeaders: "not-trusted", identifyingHeaders: { "x-forwarded-for": "198.51.100.73" } });
   });
 
-  it("still count when the caller sends them itself", async () => {
+  it("configured behind a tunnel or host: the caller IP comes from X-Forwarded-For, which is not a caller header", async () => {
+    const seller = new AlphaSeller({ macKey: "k", trustProxy: true });
+    const r = await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.73, 127.0.0.1" }, remoteAddress: "127.0.0.1" });
+    expect(JSON.parse(r.body).forwardedHeaders).toBe("trusted");
+    expect(seller.observations.at(-1)).toMatchObject({ callerIp: "198.51.100.73", forwardedHeaders: "trusted", identifyingHeaders: {} });
+  });
+
+  it("loopback-only forwarding headers never count, either way", async () => {
     const seller = new AlphaSeller({ macKey: "k" });
-    await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "198.51.100.73" }, remoteAddress: "203.0.113.9" });
-    expect(seller.observations.at(-1)?.identifyingHeaders).toEqual({ "x-forwarded-for": "198.51.100.73" });
+    await seller.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-forwarded-for": "127.0.0.1" }, remoteAddress: "127.0.0.1" });
+    expect(seller.observations.at(-1)?.identifyingHeaders).toEqual({});
   });
 });
 

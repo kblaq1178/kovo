@@ -20,6 +20,8 @@ export interface KovoConfig {
   port: number;
   challengeMacKey?: string;
   bep322Live: boolean;
+  /** Demo seller and simulator trust X-Forwarded-For (only behind a tunnel or hosting proxy). */
+  trustProxy: boolean;
   bep322RpcUrl: string;
   dataDir: string;
 }
@@ -66,6 +68,7 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     port: Number(str(env, "PORT") ?? 3000),
     challengeMacKey: str(env, "KOVO_CHALLENGE_MAC_KEY"),
     bep322Live: flag(env, "KOVO_BEP322_LIVE"),
+    trustProxy: flag(env, "KOVO_TRUST_PROXY"),
     bep322RpcUrl: str(env, "BEP322_RPC_URL") ?? "https://rpc.48.club",
     // Runtime folder for the identity file, not a bundled asset.
     dataDir: path.resolve(/* turbopackIgnore: true */ str(env, "KOVO_DATA_DIR") ?? "data"),

@@ -44,10 +44,10 @@ export class SiteError extends Error {
 export const config = (): KovoConfig => loadConfig();
 
 export function seller(): AlphaSeller {
-  return (state.seller ??= new AlphaSeller({ macKey: config().challengeMacKey }));
+  return (state.seller ??= new AlphaSeller({ macKey: config().challengeMacKey, trustProxy: config().trustProxy }));
 }
 export function simulator(): Bep322Simulator {
-  return (state.simulator ??= new Bep322Simulator());
+  return (state.simulator ??= new Bep322Simulator({ trustProxy: config().trustProxy }));
 }
 export function identity(): IdentityWallet {
   return (state.identity ??= loadOrCreateIdentity(config().dataDir));

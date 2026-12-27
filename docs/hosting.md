@@ -28,6 +28,7 @@ npm run start
 | --- | --- | --- |
 | `KOVO_TRANSPORT` | `harness` | The host cannot run the Nym client; the page labels this "Local test connection, not Nym" |
 | `KOVO_PUBLIC_BASE_URL` | the site's public `https://` address | Flows 1 and 3 call the demo seller and simulator here; forwarded host headers are never trusted |
+| `KOVO_TRUST_PROXY` | `1` | The host's proxy sets `X-Forwarded-For`; the demo seller and simulator take the caller IP from it and do not count it as a header the agent sent. Leave unset anywhere that does not run behind a proxy |
 | `KOVO_CHALLENGE_MAC_KEY` | a random secret set in the host's dashboard | Payment challenges stay valid across restarts |
 | `NODE_ENV` | `production` | |
 

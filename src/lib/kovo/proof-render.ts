@@ -11,6 +11,9 @@ function table(head: string[], rows: unknown[][]): string {
 }
 const result = (c: Check) => (c.pass === null ? "not claimed" : c.pass ? "pass" : "**FAIL**");
 const ms = (s: LatencyStats | null) => (s ? `${s.minMs} / ${s.p50Ms} / ${s.p95Ms} / ${s.maxMs} ms (n=${s.samples})` : "**unmeasured**");
+/** How a demo service treated X-Forwarded-For (trusted only when configured behind a tunnel or host). */
+const trustText = (v: string | null | undefined) =>
+  v === "trusted" ? "yes (configured: runs behind a tunnel or host)" : v === "not-trusted" ? "no" : "not reported";
 const yes = (b: boolean | null | undefined) => (b === null || b === undefined ? "n/a" : b ? "yes" : "no");
 
 export function renderProofMarkdown(r: ProofReport): string {
@@ -83,6 +86,7 @@ export function renderProofMarkdown(r: ProofReport): string {
     ["description", ev.paidData.direct?.description ?? "not sent", ev.paidData.kovo?.description ?? "not sent"],
     ["reason", ev.paidData.direct?.reason ?? "not sent", ev.paidData.kovo?.reason ?? "not sent"],
     ["Settlement", "Payments are signed but not settled.", "Payments are signed but not settled."],
+    ["Forwarding headers trusted by the seller", trustText(ev.paidData.direct?.forwardedHeaders), trustText(ev.paidData.kovo?.forwardedHeaders)],
   ]));
   out.push("");
   out.push(`### Chain reads (BSC JSON-RPC)`);
@@ -104,6 +108,7 @@ export function renderProofMarkdown(r: ProofReport): string {
     ["Gas limit from", ev.swap.direct?.gasSource ?? "n/a", ev.swap.kovo?.gasSource ?? "n/a"],
     ["Submission accepted (dry run)", yes(ev.swap.direct?.submissionAccepted), yes(ev.swap.kovo?.submissionAccepted)],
     ["Broadcast", "no: signed dry run, not broadcast", "no: signed dry run, not broadcast"],
+    ["Forwarding headers trusted by the trade endpoint", trustText(ev.swap.direct?.forwardedHeaders), trustText(ev.swap.kovo?.forwardedHeaders)],
   ]));
   out.push("");
 

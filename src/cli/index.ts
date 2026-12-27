@@ -58,9 +58,10 @@ Usage: kovo <command> [options]   (or: npm run kovo -- <command> [options])
   run [--privacy-pools]   Run the three tasks without and with Kovo, and the lost-connection test
   proof [--out DIR] [--samples N] [--privacy-pools] [--redact-direct-ip]
                           Write the four-part proof report (Markdown and JSON)
-  serve-demo [--port 8790]
+  serve-demo [--port 8790] [--trust-proxy]
                           Serve only the demo seller and trade simulator on 127.0.0.1
-                          (for a temporary tunnel during a live Nym run)
+                          (for a temporary tunnel during a live Nym run; --trust-proxy
+                          trusts the tunnel's X-Forwarded-For)
   proxy [--port ${DEFAULT_PROXY_PORT}] [--label L]
                           Start the local proxy on 127.0.0.1
   identity                Check the public identity wallet (separate from spending runs)
@@ -234,9 +235,13 @@ async function serveDemo(a: Args): Promise<number> {
   const { startDemoServer } = await import("../lib/kovo/demo-server");
   const config = loadConfig();
   const { AlphaSeller } = await import("../lib/kovo/seller");
-  const d = await startDemoServer({ host: "127.0.0.1", port, observations: false, seller: new AlphaSeller({ macKey: config.challengeMacKey }) });
+  const trustProxy = a.flags.has("--trust-proxy") || config.trustProxy;
+  const d = await startDemoServer({ host: "127.0.0.1", port, observations: false, trustProxy, seller: new AlphaSeller({ macKey: config.challengeMacKey, trustProxy }) });
   out(`Demo seller:     ${d.baseUrl}/api/v1/alpha`);
   out(`Trade simulator: ${d.baseUrl}/api/v1/bep322  (dry run, never broadcasts)`);
+  out(trustProxy
+    ? "Forwarding headers: trusted (configured to run behind a tunnel). The caller IP comes from X-Forwarded-For."
+    : "Forwarding headers: not trusted. Add --trust-proxy when this runs behind a tunnel.");
   out("Nothing else is served. Point a temporary tunnel at this address only. Ctrl+C to stop.");
   await new Promise<void>((resolve) => {
     process.once("SIGINT", () => resolve());
