@@ -147,3 +147,37 @@ locally with Nym; the hosted demo uses the harness and says so.
 
 Open the mockup itself with `design/mockup/index.html` (add `?mode=without`, `?mode=down`, or
 `&variant=live`); the mode switch and "New session" work, with the transitions described above.
+
+---
+
+# Version 2 (after the creative references)
+
+`design/mockup-v2/index.html`, screenshots in `design/screenshots-v2/`. Version 1 is kept for
+comparison.
+
+## What changed from version 1, and why
+
+| Taken from the references | How it appears in Kovo |
+| --- | --- |
+| Dot-matrix illustration that carries meaning (Setter, Barsaat) | The hero is a dot scene: each black dot is one request; the cut is an orange dot-matrix slash; the mixnet is a dithered field the requests pass through and leave in a different order. With Nym down, requests pile up against the cut. Every dot field shows something; none is a decorative background. |
+| Real data pinned onto the picture (Barsaat's "Lowest point" tags) | "Data seller saw / BSC RPC node saw / Trade endpoint saw" callouts sit next to each service, plus "Your agent" and "New spending wallet". On mobile they become the "What services see" list. |
+| Big centred headline with a wide visual below (all three) | Centred hero; the scene spans the full width under the mode tabs. |
+| Show the product in a frame, with tabs (Setter's incident page) | The demo is a "Kovo run" window: What changed / Tasks / Lost connection. |
+| Bold section rhythm (Setter) | White, soft grey, and three near-black bands (How it works, Proof report, closing). |
+| Drawn icons instead of stock icons (Setter) | Dot-matrix marks for the agent, the three services, the three protections, the four report parts (dotted numerals) and the logo, whose cut is the one orange dot. |
+
+Kept from version 1: the brand idea (one cut across three threads), the palette, the approved
+copy, equal weight for the three protections, honest labels, and orange only for the main
+actions and the cut.
+
+Not taken: the references' colours (pink, cream, green, yellow), their layouts, illustrations and
+copy, and decorative dot backgrounds.
+
+## Animation changes
+
+| Moment | Version 2 |
+| --- | --- |
+| Without → With Kovo | The orange slash draws top to bottom, clearing a gap in the threads; the mixnet field dithers in dot by dot; requests entering it wander, slow or speed up, and leave in a new order; the "saw" callouts swap values and gain cut marks; the wallet callout appears. |
+| Nym down | Requests run to the cut and stack up behind it; the field and everything past the cut fade; the service marks dim; every callout reads "Nothing sent". |
+| New session | Only the wallet values change. |
+| Reduced motion | The scene is drawn once in its final state, with no moving requests. |
