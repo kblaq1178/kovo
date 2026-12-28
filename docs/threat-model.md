@@ -52,10 +52,30 @@ an identity check from spending should run it at a different time.
 
 Any other direct request in Kovo mode is blocked and counted; the report lists it as a failure.
 
+## Live BSC Testnet transactions
+
+With `--live-tx` (or `KOVO_LIVE_TX=1`) and a funded testnet key in `BSC_TESTNET_PRIVATE_KEY`, the
+With-Kovo trade is broadcast on BSC Testnet (chain 97). Every call, including
+`eth_sendRawTransaction` and the receipt polling, goes through Kovo's transport, so it stops when Nym
+is down, with no direct fallback.
+
+What this adds to what observers can see:
+- **The sponsor is linked to the spending wallet.** The testnet sponsor's top-up is a public
+  transfer to the fresh spending wallet, and the sponsor also sends its ERC-5564 announcement. Until
+  Privacy Pools (Milestone C) replaces the sponsor, anyone can connect the two.
+- **The sponsor is linked to the identity too, if it paid the identity's registration gas.**
+  `register-identity --live-tx` has the sponsor send that gas, so one sponsor connects the identity
+  and the spending wallets on chain. Use the sponsor only on testnet, and treat this link as known.
+- **The key itself is never exposed:** it is not stored on the config object, and never printed,
+  returned by the website's API, or written to a report. The report writer refuses any file that
+  contains it.
+
+The Without-Kovo comparison trade stays a signed dry run, so the identity never spends real funds.
+
 ## What Kovo does not claim
 
 - On-chain address privacy, shielded balances, anonymity, or untraceability.
-- MEV protection (trades are signed dry runs in the demo).
+- MEV protection (trades are signed dry runs in the hosted demo; live trades are on BSC Testnet only).
 - Protection against a compromised operator machine, or against the Nym network itself being
   compromised.
 - IP protection from the Local Mixnet Proxy Harness, which is a labelled local test hop.

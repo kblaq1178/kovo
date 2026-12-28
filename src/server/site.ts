@@ -3,11 +3,11 @@
  * One seller and one BEP-322 simulator per server process; one transport resolution, refreshed
  * when it is not usable; a fresh request ledger for every run.
  */
-import { loadConfig, type KovoConfig } from "../lib/kovo/config";
+import { loadConfig, loadTestnetSponsor, type KovoConfig } from "../lib/kovo/config";
 import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity";
 import { Bep322Simulator } from "../lib/kovo/bep322";
 import { AlphaSeller } from "../lib/kovo/seller";
-import { killSwitchFlows, runComparison, runThreeFlows, type ComparisonRow, type FlowRun, type FlowUrls } from "../lib/kovo/flows";
+import { killSwitchFlows, runComparison, runThreeFlows, type ComparisonRow, type FlowLiveTx, type FlowRun, type FlowUrls } from "../lib/kovo/flows";
 import { runProofHarness, type ProofReport } from "../lib/kovo/proof";
 import { renderProofMarkdown, reportToJson } from "../lib/kovo/proof-render";
 import { isLoopbackAddress } from "../lib/kovo/scrub";
@@ -30,6 +30,8 @@ interface SiteState {
   resolved?: { r: ResolvedTransport; at: number; key: string };
   latest?: { snapshot: DemoSnapshot; at: number };
   running?: Promise<DemoSnapshot>;
+  /** When the last live BSC Testnet run started (one per cooldown, so visitors cannot drain the sponsor). */
+  lastLiveAt?: number;
   jobs?: Map<string, ReportJob>;
 }
 const g = globalThis as typeof globalThis & { __kovoSite?: SiteState };
@@ -76,6 +78,7 @@ export function flowUrlsFor(origin: string): FlowUrls {
     rpcUrl: c.bscRpcUrl,
     testnetRpcUrl: c.bscTestnetRpcUrl,
     ipEchoUrl: c.ipEchoUrl,
+    tradeChain: c.chain,
   };
 }
 
@@ -121,6 +124,8 @@ export interface SideView {
   swapSigner: string | null;
   egressIp: string | null;
   blockNumber: number | null;
+  /** The trade: a signed dry run, or broadcast on BSC Testnet with its mined transactions. */
+  trade?: { broadcast: boolean; chainId: number; note: string; txs: { label: string; txHash: string; explorerUrl: string }[] } | null;
 }
 
 export interface DemoSnapshot {
@@ -132,6 +137,8 @@ export interface DemoSnapshot {
   direct: SideView;
   kovo: SideView;
   changes: ComparisonRow[];
+  /** Live BSC Testnet transactions: whether they are on, and whether this run used them. */
+  liveTx?: { enabled: boolean; usedThisRun: boolean; notice: string | null };
 }
 
 function side(run: FlowRun): SideView {
@@ -158,11 +165,36 @@ function side(run: FlowRun): SideView {
     swapSigner: run.outcomes.swap.data?.signedTx.recoveredSigner ?? null,
     egressIp: run.outcomes.rpc.egressIp ?? run.outcomes["paid-data"].egressIp,
     blockNumber: run.outcomes.rpc.data?.mainnet.blockNumber ?? null,
+    trade: (() => {
+      const d = run.outcomes.swap.data;
+      if (!d) return null;
+      const txs = d.live ? [d.live.topUp, d.live.announce, d.live.swap].filter((t): t is NonNullable<typeof t> => !!t).map((t) => ({ label: t.label, txHash: t.txHash, explorerUrl: t.explorerUrl })) : [];
+      return { broadcast: d.broadcast, chainId: d.chainId, note: d.note, txs };
+    })(),
   };
 }
 
-async function freshRun(origin: string): Promise<DemoSnapshot> {
+/** Seconds between live testnet runs started from the website. KOVO_LIVE_TX_COOLDOWN_SECONDS, default 60. */
+function liveCooldownMs(): number {
+  const v = Number(process.env.KOVO_LIVE_TX_COOLDOWN_SECONDS ?? 60);
+  return Number.isFinite(v) && v >= 0 ? v * 1000 : 60_000;
+}
+
+/** Whether this run may broadcast: live configured, asked for, and outside the cooldown. */
+function liveDecision(requested: boolean): { live: FlowLiveTx | undefined; notice: string | null } {
+  const c = config();
+  if (!c.liveTx || !requested) return { live: undefined, notice: null };
+  const wait = (state.lastLiveAt ?? 0) + liveCooldownMs() - Date.now();
+  if (wait > 0) return { live: undefined, notice: `A live BSC Testnet run started less than ${Math.round(liveCooldownMs() / 1000)} s ago, so this run is a signed dry run. Try again in ${Math.ceil(wait / 1000)} s.` };
+  const sponsor = loadTestnetSponsor();
+  if (!sponsor) return { live: undefined, notice: "Live transactions are on, but no testnet sponsor is configured, so this run is a signed dry run." };
+  state.lastLiveAt = Date.now();
+  return { live: { sponsor: sponsor.account, topUpWei: c.testnetTopUpWei, tx: { pollMs: c.txPollMs } }, notice: null };
+}
+
+async function freshRun(origin: string, opts: { live?: boolean } = {}): Promise<DemoSnapshot> {
   const r = await transportStatus();
+  const decision = liveDecision(opts.live === true);
   const direct = new KovoTransport({ mode: "direct", status: {} as TransportStatus, ledger: new EgressLedger() });
   const kovo = new KovoTransport({ mode: "kovo", status: r.status, ledger: new EgressLedger() });
   let session: KovoSession | null = null;
@@ -174,6 +206,7 @@ async function freshRun(origin: string): Promise<DemoSnapshot> {
     onSession: (s) => {
       if (s.mode === "kovo") session = s;
     },
+    ...(decision.live ? { live: decision.live } : {}),
   });
   return {
     ranAt: new Date().toISOString(),
@@ -184,14 +217,16 @@ async function freshRun(origin: string): Promise<DemoSnapshot> {
     direct: side(cmp.direct),
     kovo: side(cmp.kovo),
     changes: cmp.changes,
+    liveTx: { enabled: config().liveTx, usedThisRun: !!decision.live, notice: decision.notice },
   };
 }
 
 /** Runs the three tasks without and with Kovo. Concurrent callers share one run. */
-export async function runDemo(origin: string, opts: { fresh?: boolean } = {}): Promise<DemoSnapshot> {
+export async function runDemo(origin: string, opts: { fresh?: boolean; live?: boolean } = {}): Promise<DemoSnapshot> {
   if (!opts.fresh && state.latest && Date.now() - state.latest.at < 600_000) return state.latest.snapshot;
   if (state.running) return state.running;
-  state.running = freshRun(origin)
+  // Only an explicit run (POST, "Run the demo") may broadcast; the page-load GET never does.
+  state.running = freshRun(origin, { live: opts.fresh === true && opts.live === true })
     .then((snapshot) => {
       state.latest = { snapshot, at: Date.now() };
       return snapshot;

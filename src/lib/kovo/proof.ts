@@ -8,7 +8,7 @@
  * Every value comes from what the run measured. The report never contains private keys.
  */
 import type { IdentityWallet } from "./crypto/identity";
-import { killSwitchFlows, runComparison, type ComparisonRow, type FlowRun, type FlowUrls } from "./flows";
+import { killSwitchFlows, runComparison, type ComparisonRow, type FlowRun, type FlowUrls , type FlowLiveTx } from "./flows";
 import { SCRUBBED_HEADERS, isLoopbackAddress, normalizeIp } from "./scrub";
 import { prepareCompliantFunding, type SimulatedFundingReceipt } from "../../privacy/privacy-pools";
 import {
@@ -143,9 +143,14 @@ export interface ProofReport {
         gasSource: string;
         submissionAccepted: boolean;
         dryRun: boolean;
-        broadcast: false;
+        broadcast: boolean;
         note: string;
         forwardedHeaders: "trusted" | "not-trusted" | null;
+        chainId?: number;
+        /** Live BSC Testnet runs only: the mined swap and the transactions before it. */
+        txHash?: string | null;
+        explorerUrl?: string | null;
+        onchain?: { label: string; txHash: string; blockNumber: number; gasUsed: string; explorerUrl: string }[];
       } | null>;
     };
   };
@@ -196,6 +201,18 @@ export interface ProofInput {
 const hostOf = (u: string) => new URL(u).host;
 const v = (x: string | null | undefined) => x ?? "not sent";
 
+/** The limits for a run that broadcast real BSC Testnet transactions. */
+export function liveLimits(): string[] {
+  return LIMITS.flatMap((l) =>
+    l === "Trades are a signed dry run, not broadcast."
+      ? [
+          "With Kovo, trades were broadcast on BSC Testnet (test funds only). The Without-Kovo trade stays a signed dry run, so the identity spends nothing.",
+          "A testnet sponsor funds each spending wallet in a public transaction, which links the sponsor and the spending wallet on chain. Privacy Pools (Milestone C) replaces the sponsor.",
+        ]
+      : [l],
+  );
+}
+
 export const LIMITS = [
   "Transactions on BNB Chain remain public, including trade amounts.",
   "Sending funds straight from the public identity wallet to the spending wallet can link the two.",
@@ -204,7 +221,7 @@ export const LIMITS = [
   "Payments are signed but not settled: no tokens move.",
   "Trades are a signed dry run, not broadcast.",
   "Privacy Pools funding, when shown, is simulated.",
-  "The ERC-8004 identity is not registered on-chain in this demo; registration is optional and needs gas.",
+  "The ERC-8004 identity is registered only with `kovo register-identity` on BSC Testnet, separately from spending runs; this report does not read the registration.",
   "Even with the IP hidden, an RPC provider can try to link requests by timing; Kovo keeps identity reads out of spending runs to reduce this.",
 ];
 
@@ -336,9 +353,19 @@ export function buildProofReport(input: ProofInput): ProofReport {
       gasSource: d.simulation.gasSource,
       submissionAccepted: d.submission.accepted,
       dryRun: d.submission.result?.dryRun === true,
-      broadcast: false as const,
-      note: "Signed dry run, not broadcast.",
+      broadcast: d.broadcast,
+      note: d.note,
       forwardedHeaders: d.submission.observed?.forwardedHeaders ?? null,
+      chainId: d.chainId,
+      ...(d.live
+        ? {
+            txHash: d.txHash,
+            explorerUrl: d.explorerUrl,
+            onchain: [d.live.topUp, d.live.announce, d.live.swap]
+              .filter((t): t is NonNullable<typeof t> => !!t)
+              .map((t) => ({ label: t.label, txHash: t.txHash, blockNumber: t.blockNumber, gasUsed: t.gasUsed, explorerUrl: t.explorerUrl })),
+          }
+        : {}),
     };
   };
 
@@ -386,6 +413,8 @@ export function buildProofReport(input: ProofInput): ProofReport {
     return o ? Object.keys(o.identifyingHeaders).join(", ") || "none" : "unknown";
   };
   const funding = input.fundingReceipt ?? null;
+  const liveRuns = kovoRuns.filter((r) => r.outcomes.swap.data?.live);
+  const sponsored = kovo.outcomes.swap.data?.live ?? null;
   const rows = [
     { detail: "ERC-8004 identity", direct: identityAddr, kovo: kovo.session.identityAddress },
     { detail: "x402 payer", direct: v(dPayer), kovo: v(kPayer) },
@@ -394,8 +423,20 @@ export function buildProofReport(input: ProofInput): ProofReport {
     { detail: "Identity equals swapper", direct: yn(eq(dSwapSigner)), kovo: yn(eq(kSwapSigner)) },
     { detail: "Identifying headers the seller received", direct: headersSeen(direct), kovo: headersSeen(kovo) },
     { detail: "Spending wallet source", direct: "the public identity wallet", kovo: `fresh ERC-5564 stealth address (view tag ${kovo.session.announcement?.viewTag ?? "?"}, key recovery verified: ${yn(kovo.session.verification?.recoveredKeyMatches ?? null)})` },
-    { detail: "Funding source", direct: "not funded (dry run)", kovo: funding ? "0xbow Privacy Pools v2 (Simulated)" : "not funded (dry run)" },
-    { detail: "Funding unlinkability", direct: "n/a: the identity pays directly", kovo: funding ? `Simulated only: inclusion proof ${funding.inclusionProof.verified ? "verifies" : "fails"}; no deposit made` : "not shown; funding the spending wallet straight from the identity would link them" },
+    {
+      detail: "Funding source",
+      direct: "not funded (dry run)",
+      kovo: sponsored
+        ? `${sponsored.sponsorLabel}${sponsored.topUp ? `: ${sponsored.topUp.explorerUrl}` : ` (skipped: ${sponsored.topUpSkipped})`}`
+        : funding ? "0xbow Privacy Pools v2 (Simulated)" : "not funded (dry run)",
+    },
+    {
+      detail: "Funding unlinkability",
+      direct: "n/a: the identity pays directly",
+      kovo: sponsored
+        ? `not shown: the sponsor ${sponsored.sponsor} funded the spending wallet in a public transaction, which links them on chain until Privacy Pools (Milestone C) replaces the sponsor`
+        : funding ? `Simulated only: inclusion proof ${funding.inclusionProof.verified ? "verifies" : "fails"}; no deposit made` : "not shown; funding the spending wallet straight from the identity would link them",
+    },
   ];
 
   const summary: Check[] = [
@@ -429,6 +470,13 @@ export function buildProofReport(input: ProofInput): ProofReport {
       detail: liveNym
         ? `${kovoAddressesSeen.length} addresses seen; ${kovoAddressesSeen.length - unverifiedSeen.length} verified; ${unverifiedSeen.length} not verified; ${leakedToServices.length} matched the operator's own addresses`
         : "applies to live Nym runs only",
+    },
+    {
+      name: "Trade broadcast and mined on BSC Testnet (live runs only)",
+      pass: liveRuns.length ? kovoRuns.every((r) => r.outcomes.swap.data?.broadcast === true && !!r.outcomes.swap.data.txHash) : null,
+      detail: liveRuns.length
+        ? kovoRuns.map((r, i) => `run ${i + 1}: ${r.outcomes.swap.data?.explorerUrl ?? r.outcomes.swap.data?.failure ?? r.outcomes.swap.error ?? "not broadcast"}`).join("; ")
+        : "signed dry runs; nothing was broadcast",
     },
     { name: "IP address hidden (Live Nym only)", pass: ipIsolationClaimed ? true : null, detail: ipIsolationClaimed ? `exits ${exitIps.join(", ")} vs direct ${directIps.join(", ")}` : "not claimed for this run" },
   ];
@@ -486,7 +534,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
     part4_latency: { transportLabel: st.label, samplesRequested: input.samplesRequested, flows: latency },
     appendix_identityAndFunding: { rows, fundingReceipt: funding },
     whatChanged: first.changes,
-    limits: LIMITS,
+    limits: liveRuns.length ? liveLimits() : LIMITS,
     run: { samples: input.comparisons.length, destinations: input.urls, directRunAt: direct.ranAt, kovoRunAt: kovo.ranAt },
   };
 }
@@ -504,6 +552,8 @@ export interface RunProofOptions {
   onProgress?: (message: string) => void;
   /** Receives every private key used in the run, for assertNoSecrets before writing. */
   collectSecrets?: Uint8Array[];
+  /** Broadcast the With-Kovo trades on BSC Testnet. */
+  live?: FlowLiveTx;
 }
 
 /** Runs everything the report needs, then builds it. */
@@ -521,6 +571,7 @@ export async function runProofHarness(o: RunProofOptions): Promise<ProofReport> 
         kovo: o.kovo,
         urls: o.urls,
         onSession: (s) => o.collectSecrets?.push(s.spendingPrivateKey),
+        ...(o.live ? { live: o.live } : {}),
       }),
     );
   }

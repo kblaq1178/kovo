@@ -12,7 +12,7 @@
  *
  * Add --json to status, stealth, run, or identity for machine-readable output.
  */
-import { loadConfig } from "../lib/kovo/config";
+import { loadConfig, loadTestnetSponsor } from "../lib/kovo/config";
 import { loadDotEnv } from "../lib/kovo/dotenv";
 import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity";
 import { isLoopbackAddress } from "../lib/kovo/scrub";
@@ -56,8 +56,12 @@ Usage: kovo <command> [options]   (or: npm run kovo -- <command> [options])
   status                  Compare your direct IP with the SOCKS5 exit IP
   stealth [--label L]     Print a fresh ERC-5564 spending address
           [--unsafe-print-key]  also print its private key (trusted machine only)
-  run [--privacy-pools]   Run the three tasks without and with Kovo, and the lost-connection test
-  proof [--out DIR] [--samples N] [--privacy-pools] [--redact-direct-ip]
+  run [--privacy-pools] [--live-tx]
+                          Run the three tasks without and with Kovo, and the lost-connection test
+                          (--live-tx: broadcast the With-Kovo trade on BSC Testnet; needs
+                          BSC_TESTNET_PRIVATE_KEY. Without it, the trade is a signed dry run)
+  demo [...]              Same as run
+  proof [--out DIR] [--samples N] [--privacy-pools] [--redact-direct-ip] [--live-tx]
                           Write the four-part proof report (Markdown and JSON)
   serve-demo [--port 8790] [--trust-proxy]
                           Serve only the demo seller and trade simulator on 127.0.0.1
@@ -66,8 +70,11 @@ Usage: kovo <command> [options]   (or: npm run kovo -- <command> [options])
   proxy [--port ${DEFAULT_PROXY_PORT}] [--label L]
                           Start the local proxy on 127.0.0.1
   identity                Check the public identity wallet (separate from spending runs)
+  register-identity [--live-tx]
+                          Register the ERC-8004 identity on BSC Testnet, or show the existing
+                          registration (separate from spending runs; dry run without --live-tx)
 
-Options: --json (status, stealth, run, identity)
+Options: --json (status, stealth, run, identity, register-identity)
 Settings come from the environment, or a .env file in the current folder (see .env.example).`;
 
 const out = (s = "") => process.stdout.write(s + "\n");
@@ -87,6 +94,10 @@ async function status(a: Args): Promise<number> {
         out(`Exit IP:    ${r.status.exitIp ?? "unmeasured"}`);
       }
       out(r.status.detail);
+      out(`Trades:     ${config.chain === "bsc-testnet" ? "BSC Testnet (chain 97)" : "BSC Mainnet (chain 56), dry run only"}; live transactions ${config.liveTx ? "on" : "off (signed dry run)"}`);
+      // The sponsor's address only, so it can be funded from a faucet. Never the key.
+      const sponsor = config.testnetSponsorConfigured ? loadTestnetSponsor() : null;
+      if (sponsor) out(`Testnet sponsor: ${sponsor.account.address} (fund it from a BSC Testnet faucet)`);
     }
     return r.status.usable ? 0 : 1;
   } finally {
@@ -117,8 +128,11 @@ function stealth(a: Args): number {
   return 0;
 }
 
+/** --live-tx turns live transactions on; without it, KOVO_LIVE_TX decides. */
+const liveOption = (a: Args) => (a.flags.has("--live-tx") ? { liveTx: true } : {});
+
 async function run(a: Args): Promise<number> {
-  const client = createKovoClient({ mode: "kovo", fundingMode: a.flags.has("--privacy-pools") ? "privacy-pools-simulated" : "none" });
+  const client = createKovoClient({ mode: "kovo", fundingMode: a.flags.has("--privacy-pools") ? "privacy-pools-simulated" : "none", ...liveOption(a) });
   try {
     const st = await client.status();
     if (!a.flags.has("--json")) out(`Transport: ${st.label}\n`);
@@ -145,7 +159,18 @@ async function run(a: Args): Promise<number> {
       if (st.state === "harness") out("\nNote: the Local Mixnet Proxy Harness does not hide your IP address; the IP rows are expected to match.");
       out(`\nLost-connection test: ${ks.summary}${ks.passed ? "" : "  FAILED"}`);
       if (funding) out(`\nPrivacy Pools funding (Simulated): commitment ${funding.commitment}, proof ${funding.inclusionProof.verified ? "verifies" : "fails"}, no deposit made.`);
-      out("\nPayments are signed but not settled. Trades are a signed dry run, not broadcast.");
+      const live = cmp.kovo.outcomes.swap.data?.live;
+      if (live) {
+        out("\nBSC Testnet transactions (With Kovo):");
+        if (live.topUp) out(`  ${live.topUp.label}: ${live.topUp.explorerUrl}`);
+        else if (live.topUpSkipped) out(`  ${live.sponsorLabel}: skipped, ${live.topUpSkipped}`);
+        if (live.announce) out(`  ${live.announce.label}: ${live.announce.explorerUrl}`);
+        if (live.swap) out(`  ${live.swap.label}: ${live.swap.explorerUrl} (block ${live.swap.blockNumber}, gas ${live.swap.gasUsed})`);
+        out("  The sponsor's top-up is public and links it to the spending wallet until Privacy Pools (Milestone C).");
+        out("\nPayments are signed but not settled. The With-Kovo trade was broadcast on BSC Testnet; the Without-Kovo trade is a signed dry run.");
+      } else {
+        out("\nPayments are signed but not settled. Trades are a signed dry run, not broadcast.");
+      }
     }
     const allOk = flows.every((f) => cmp.kovo.outcomes[f].ok && cmp.direct.outcomes[f].ok);
     return allOk && ks.passed ? 0 : 1;
@@ -157,7 +182,7 @@ async function run(a: Args): Promise<number> {
 async function proof(a: Args): Promise<number> {
   const samples = Number(a.values.get("--samples") ?? 3);
   if (!Number.isInteger(samples) || samples < 1 || samples > 50) throw new Error("--samples must be an integer from 1 to 50");
-  const client = createKovoClient({ mode: "kovo", fundingMode: a.flags.has("--privacy-pools") ? "privacy-pools-simulated" : "none" });
+  const client = createKovoClient({ mode: "kovo", fundingMode: a.flags.has("--privacy-pools") ? "privacy-pools-simulated" : "none", ...liveOption(a) });
   try {
     out("Checking the transport...");
     const st = await client.status();
@@ -313,9 +338,41 @@ async function identity(a: Args): Promise<number> {
       for (const c of [r.mainnet, r.testnet]) {
         out(`  ${c.chain}: chain ${c.chainId}, block ${c.blockNumber}, balance ${c.account.balanceBnb} BNB, nonce ${c.account.nonce}, ERC-8004 registry code: ${c.erc8004Registry.hasCode ? "yes" : "no"}`);
       }
-      out(r.mainnet.registrationNote);
+      out(r.testnet.registrationNote);
     }
     return r.ok ? 0 : 1;
+  } finally {
+    await client.close();
+  }
+}
+
+async function registerIdentityCmd(a: Args): Promise<number> {
+  const client = createKovoClient({ mode: "kovo", ...liveOption(a) });
+  try {
+    const st = await client.status();
+    if (!st.usable) {
+      err(st.detail);
+      err("Not registered: Kovo stopped every request.");
+      return 1;
+    }
+    const r = await client.registerIdentity({ live: a.flags.has("--live-tx") ? true : undefined });
+    if (a.flags.has("--json")) json(r);
+    else {
+      out(`Through: ${st.label}`);
+      out(`ERC-8004 identity registry (BSC Testnet): ${r.registry}`);
+      out(`Identity: ${r.identityAddress}`);
+      if (r.alreadyRegistered) out(`Already registered${r.agentId ? `: agent ID ${r.agentId}` : ""}. ${r.note}`);
+      else if (r.broadcast) {
+        if (r.gasTopUp) out(`  ${r.gasTopUp.label}: ${r.gasTopUp.explorerUrl}`);
+        out(`  Registered: agent ID ${r.agentId}`);
+        out(`  ${r.registration!.label}: ${r.registration!.explorerUrl}`);
+        out("  The sponsor's gas top-up is public and links the sponsor to the identity.");
+      } else {
+        out(r.simulated?.error ? `Simulated registration would fail: ${r.simulated.error}` : `Simulated: would register as agent ID ${r.simulated?.agentId}, gas ${r.simulated?.gasEstimate}.`);
+        out(r.note);
+      }
+    }
+    return r.alreadyRegistered || r.broadcast || (!r.simulated?.error && r.simulated !== null) ? 0 : 1;
   } finally {
     await client.close();
   }
@@ -334,7 +391,9 @@ export async function main(argv: string[]): Promise<number> {
     switch (a.command) {
       case "status": return await status(a);
       case "stealth": return stealth(a);
-      case "run": return await run(a);
+      case "run":
+      case "demo": return await run(a);
+      case "register-identity": return await registerIdentityCmd(a);
       case "proof": return await proof(a);
       case "proxy": return await proxy(a);
       case "identity": return await identity(a);

@@ -65,7 +65,7 @@ Kovo core
 nym-socks5-client (WSL2 on Windows)  ->  Nym mixnet  ->  exit
                                                          |-- Flow 1: paid-data seller (x402/B402)
                                                          |-- Flow 2: BSC mainnet + testnet JSON-RPC
-                                                         |-- Flow 3: trade submission (BEP-322 dry run)
+                                                         |-- Flow 3: trade (BEP-322 dry run, or broadcast on BSC Testnet)
                                                          +-- IP echo service (once per flow)
 
 [CLEARNET, declared]  direct IP baseline to the echo service
@@ -84,10 +84,12 @@ Kovo never changes route on its own. With `KOVO_TRANSPORT=nym` (the default), if
 | Live Nym | Official `nym-socks5-client` 1.1.91; labelled "Live Nym Mixnet" only when the exit IP differs from the direct IP | |
 | Local Mixnet Proxy Harness | A real local SOCKS5 hop with simulated latency | Not Nym; does not change the IP. Only when `KOVO_TRANSPORT=harness` is set |
 | ERC-5564 spending wallet | Real derivation, view tags, key recovery (checked against an independent implementation) | none |
-| ERC-8004 identity | Persistent local identity wallet; live BSC registry and balance reads | Not registered on-chain (optional, needs gas) |
+| ERC-8004 identity | Persistent local identity wallet; live BSC registry and balance reads. `kovo register-identity --live-tx` registers it on the BSC Testnet registry (`0x8004A818…BD9e`, AgentIdentity 2.0.0) and records the agent ID | Testnet only. A dry run without `--live-tx`. The testnet sponsor pays its gas, which links them on chain |
 | Paid data (x402/B402) | HTTP 402 challenge, EIP-712 authorization, server-side verification, receipt | **Payments are signed but not settled.** No tokens move |
 | Chain reads | Live BSC mainnet and testnet JSON-RPC | none |
-| Trade | Real PancakeSwap V2 calldata, `eth_call` / `eth_estimateGas`, signed transaction | **Signed dry run, not broadcast.** Submitted to a dry-run BEP-322 simulator |
+| Trade | Real PancakeSwap V2 calldata, `eth_call` / `eth_estimateGas`, signed transaction, on BSC Testnet (WBNB → BUSD) by default. With `KOVO_LIVE_TX=1` (or `--live-tx`), the With-Kovo trade is **broadcast on BSC Testnet and mined**, with a BscScan link | Without live transactions: **signed dry run, not broadcast**, submitted to a dry-run BEP-322 simulator. The Without-Kovo trade is always a dry run. Mainnet (`KOVO_CHAIN=bsc-mainnet`) is dry run only |
+| ERC-5564 announce | With live transactions, a real `announce` on the BSC Testnet Announcer (`0x5564…5564`) for each fresh spending wallet | Sent by the testnet sponsor |
+| Funding the spending wallet | With live transactions: a real **testnet sponsor top-up** (0.002 tBNB), labelled "Testnet sponsor top-up (temporary until Milestone C Privacy Pools)" | **Not unlinkable**: the public top-up links the sponsor and the spending wallet. Privacy Pools (Milestone C) replaces it |
 | Privacy Pools funding (optional) | Local note, commitment, Merkle inclusion proof | **Simulated.** No deposit |
 
 ## Routing report
@@ -192,13 +194,30 @@ Open `http://localhost:3000`. Without Nym running, the page says so and Kovo-mod
 | --- | --- |
 | `status` | Compares the direct IP with the SOCKS5 exit IP; Live Nym Mixnet or stopped |
 | `stealth [--label L]` | Prints a fresh ERC-5564 spending address. The key stays hidden unless `--unsafe-print-key` |
-| `run [--privacy-pools]` | The three tasks without and with Kovo, what changed, and the lost-connection test |
-| `proof [--out DIR] [--samples N] [--redact-direct-ip]` | Writes the four-part report (Markdown and JSON). Same as `npm run proof` |
+| `run [--privacy-pools] [--live-tx]` (or `demo`) | The three tasks without and with Kovo, what changed, and the lost-connection test. `--live-tx` broadcasts the With-Kovo trade on BSC Testnet and prints a BscScan link for each transaction |
+| `proof [--out DIR] [--samples N] [--redact-direct-ip] [--live-tx]` | Writes the four-part report (Markdown and JSON). Same as `npm run proof` |
 | `proxy [--port 8787]` | Starts the local proxy on 127.0.0.1 |
-| `identity` | Reads the public identity wallet, separately from spending runs |
+| `identity` | Reads the public identity wallet, and its BSC Testnet registration, separately from spending runs |
+| `register-identity [--live-tx]` | Registers the ERC-8004 identity on BSC Testnet, or shows the existing registration. A dry run without `--live-tx` |
 | `serve-demo [--port 8790] [--trust-proxy]` | Serves only the demo seller and trade simulator (for a live Nym run; `--trust-proxy` behind the tunnel) |
 
-Add `--json` to `status`, `stealth`, `run` or `identity` for machine-readable output.
+Add `--json` to `status`, `stealth`, `run`, `identity` or `register-identity` for machine-readable output.
+
+### Live BSC Testnet transactions
+
+Off by default: without them, every trade is a signed dry run and nothing is sent. To turn them on,
+put a **testnet-only** wallet's key, funded from a BSC Testnet faucet, in `.env` as
+`BSC_TESTNET_PRIVATE_KEY`, then pass `--live-tx` (or set `KOVO_LIVE_TX=1`). For each run, the
+With-Kovo trade then does the following on chain 97, every request through Kovo's transport (Nym,
+or stopped):
+1. the testnet sponsor tops up the fresh spending wallet with 0.002 tBNB;
+2. it announces the wallet on the ERC-5564 Announcer;
+3. the spending wallet swaps 0.0005 tBNB for BUSD on PancakeSwap V2.
+
+Kovo waits for each receipt and links it on `testnet.bscscan.com`. The key is never printed,
+returned by the website's API, or written to a report. The sponsor's top-up is public and links it
+to the spending wallet; Privacy Pools (Milestone C) replaces it. The website broadcasts only when
+someone clicks "Run the demo", at most once a minute.
 
 ### SDK
 
@@ -271,7 +290,7 @@ tests/
 - Nym adds seconds of latency, so Kovo is not for high-frequency trading.
 - Even with the IP hidden, a service can try to link requests by timing.
 - Kovo cannot protect against a compromised operator machine.
-- In this demo, payments are signed but not settled, trades are signed dry runs, and Privacy Pools funding is simulated.
+- In this demo, payments are signed but not settled, and Privacy Pools funding is simulated. Trades are signed dry runs unless live BSC Testnet transactions are turned on; then the testnet sponsor that funds each spending wallet is visible on chain and links them.
 - The ERC-8004 identity is not registered on-chain in the demo.
 
 ## License

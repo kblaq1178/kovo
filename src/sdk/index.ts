@@ -12,7 +12,11 @@
  * or not at all: if Nym is down or not verified, methods throw KovoFailClosedError.
  * Private keys are never returned.
  */
-import { loadConfig } from "../lib/kovo/config";
+import fs from "node:fs";
+import path from "node:path";
+import { loadConfig, loadTestnetSponsor } from "../lib/kovo/config";
+import { registerIdentity, type IdentityRegistration } from "../lib/kovo/onchain";
+import { KovoConfigError } from "../lib/kovo/transport/index";
 import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity";
 import { startDemoServer, type DemoServer } from "../lib/kovo/demo-server";
 import {
@@ -23,6 +27,7 @@ import {
   runIdentityCheck,
   swapFlow,
   type FlowUrls,
+  type FlowLiveTx,
 } from "../lib/kovo/flows";
 import { runPaidDataFlow } from "../lib/kovo/paid-data";
 import { preflight as runPreflight, type PreflightResult } from "../lib/kovo/preflight";
@@ -80,6 +85,11 @@ export interface KovoClientOptions {
    * Default true. They listen on 127.0.0.1, which a remote Nym exit cannot reach.
    */
   startLocalDemo?: boolean;
+  /**
+   * Broadcast the With-Kovo trade for real on BSC Testnet. Default KOVO_LIVE_TX. Needs
+   * BSC_TESTNET_PRIVATE_KEY (a funded testnet-only sponsor) and KOVO_CHAIN=bsc-testnet.
+   */
+  liveTx?: boolean;
 }
 
 export interface KovoClient {
@@ -93,6 +103,11 @@ export interface KovoClient {
   /** Any HTTP(S) request through the selected transport, with identifying headers removed in Kovo mode. */
   forward(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<ForwardResult>;
   identityCheck(): ReturnType<typeof runIdentityCheck>;
+  /**
+   * Registers the ERC-8004 identity on BSC Testnet, or reports the existing registration. Kept
+   * apart from spending runs. `live: false` (the default unless liveTx) only simulates it.
+   */
+  registerIdentity(opts?: { live?: boolean }): Promise<IdentityRegistration>;
   runComparison(): ReturnType<typeof runComparison>;
   runFailClosedKillSwitch(): ReturnType<typeof runKillSwitch>;
   /** Checks every destination once directly and once through Kovo, before a long run. */
@@ -125,6 +140,24 @@ const DIRECT_STATUS: DirectStatus = {
   detail: "Direct mode: no protection. Requests go straight out from this machine, the public identity pays and signs, and payment details are sent.",
 };
 
+/** The registered agent ID, kept next to the identity file (data/ is gitignored). Never a key. */
+function readAgentRecord(file: string, owner: string): string | null {
+  try {
+    const r = JSON.parse(fs.readFileSync(file, "utf8")) as { agentId?: string; identityAddress?: string; chainId?: number };
+    return r.chainId === 97 && r.identityAddress === owner && r.agentId ? r.agentId : null;
+  } catch {
+    return null;
+  }
+}
+function writeAgentRecord(file: string, r: IdentityRegistration) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ chainId: r.chainId, registry: r.registry, identityAddress: r.identityAddress, agentId: r.agentId, txHash: r.registration?.txHash, explorerUrl: r.registration?.explorerUrl }, null, 2) + "\n");
+  } catch {
+    /* the registration is on chain either way */
+  }
+}
+
 export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
   const config = loadConfig();
   const mode: KovoMode = options.mode ?? "kovo";
@@ -140,8 +173,16 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
     bscRpcUrl: options.rpcUrl ?? config.bscRpcUrl,
     bscTestnetRpcUrl: options.testnetRpcUrl ?? config.bscTestnetRpcUrl,
     ipEchoUrl: options.ipEchoUrl ?? config.ipEchoUrl,
+    chain: config.chain,
   });
   const needsDemo = !(options.alphaUrl ?? config.alphaUrl) || !(options.bep322RpcUrl ?? config.bep322Url);
+  const liveTx = options.liveTx ?? config.liveTx;
+  const sponsor = liveTx ? loadTestnetSponsor() : null;
+  if (liveTx && config.chain !== "bsc-testnet") throw new KovoConfigError("Live transactions run on BSC Testnet only: set KOVO_CHAIN=bsc-testnet.");
+  if (liveTx && !sponsor) {
+    throw new KovoConfigError("--live-tx needs a funded BSC Testnet key: set BSC_TESTNET_PRIVATE_KEY in .env (a testnet-only wallet holding some tBNB from a faucet).");
+  }
+  const live: FlowLiveTx | undefined = sponsor ? { sponsor: sponsor.account, topUpWei: config.testnetTopUpWei, tx: { pollMs: config.txPollMs } } : undefined;
   const demoAllowed = options.startLocalDemo ?? !config.publicBaseUrl;
 
   let resolved: Promise<ResolvedTransport> | null = null;
@@ -232,8 +273,28 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
       return runIdentityCheck({ transport: await transportFor(), identity, urls: baseUrls });
     },
 
+    async registerIdentity(opts = {}) {
+      const doLive = opts.live ?? liveTx;
+      const s = doLive ? (sponsor ?? loadTestnetSponsor()) : null;
+      if (doLive && !s) throw new KovoConfigError("--live-tx needs a funded BSC Testnet key: set BSC_TESTNET_PRIVATE_KEY in .env (a testnet-only wallet holding some tBNB from a faucet).");
+      const t = await transportFor();
+      const recordFile = path.join(/* turbopackIgnore: true */ options.dataDir ?? config.dataDir, "kovo-erc8004-testnet.json");
+      const known = readAgentRecord(recordFile, identity.address);
+      const result = await t.guard(() =>
+        registerIdentity({ transport: t, mode, agent: { identityAddress: identity.address }, flow: "rpc" }, baseUrls.testnetRpcUrl, {
+          identity: identity.account,
+          live: doLive,
+          sponsor: s?.account,
+          knownAgentId: known,
+          tx: { pollMs: config.txPollMs },
+        }),
+      );
+      if (result.broadcast && result.agentId) writeAgentRecord(recordFile, result);
+      return result;
+    },
+
     async runComparison() {
-      return runComparison({ identity, direct, kovo: await resolveKovo(), urls: await urls() });
+      return runComparison({ identity, direct, kovo: await resolveKovo(), urls: await urls(), ...(live ? { live } : {}) });
     },
 
     async runFailClosedKillSwitch() {
@@ -250,6 +311,8 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
     },
 
     async runProofHarness(opts = {}) {
+      // The sponsor key is checked like every other key: the report must not contain it.
+      if (sponsor) opts.collectSecrets?.push(sponsor.secretForLeakCheck);
       const k = await resolveKovo();
       const r = await resolved!;
       return runProof({
@@ -262,6 +325,7 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
         privacyPools: options.fundingMode === "privacy-pools-simulated",
         onProgress: opts.onProgress,
         collectSecrets: opts.collectSecrets,
+        ...(live ? { live } : {}),
       });
     },
 

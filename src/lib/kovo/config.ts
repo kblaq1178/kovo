@@ -1,4 +1,6 @@
 import path from "node:path";
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import { KovoConfigError } from "./transport/errors";
 
 /** Environment variables as plain strings (process.env, or a test map). */
 export type EnvMap = Record<string, string | undefined>;
@@ -26,7 +28,36 @@ export interface KovoConfig {
   trustProxy: boolean;
   bep322RpcUrl: string;
   dataDir: string;
+  /** The chain trades run on: "bsc-testnet" (default) or "bsc-mainnet" (opt-in, dry run only). */
+  chain: KovoChain;
+  /** Broadcast real signed transactions on BSC Testnet. Needs BSC_TESTNET_PRIVATE_KEY. */
+  liveTx: boolean;
+  /** Whether BSC_TESTNET_PRIVATE_KEY is set. The key itself is never stored here. */
+  testnetSponsorConfigured: boolean;
+  /** Testnet sponsor top-up sent to each fresh spending wallet before a live trade (wei). */
+  testnetTopUpWei: bigint;
+  /** Amount each trade swaps (wei). Default 0.0005 tBNB on testnet, 0.001 BNB on mainnet. */
+  swapAmountWei: bigint;
+  /** How often to poll for a broadcast transaction's receipt (ms). KOVO_TX_POLL_MS, default 2000. */
+  txPollMs: number;
 }
+
+export type KovoChain = "bsc-testnet" | "bsc-mainnet";
+
+function parseChain(v: string | undefined): KovoChain {
+  if (v === undefined || v.toLowerCase() === "bsc-testnet") return "bsc-testnet";
+  if (v.toLowerCase() === "bsc-mainnet") return "bsc-mainnet";
+  throw new KovoConfigError(`KOVO_CHAIN must be "bsc-testnet" or "bsc-mainnet", got "${v}"`);
+}
+
+/** "0.002" BNB to wei, exactly (no floating point). */
+export function parseBnb(name: string, v: string): bigint {
+  const m = /^(\d+)(?:\.(\d{1,18}))?$/.exec(v);
+  if (!m) throw new KovoConfigError(`${name} must be an amount in BNB such as "0.002", got "${v}"`);
+  return BigInt(m[1]!) * 10n ** 18n + BigInt((m[2] ?? "").padEnd(18, "0"));
+}
+
+const KEY_FORMAT = /^(0x)?[0-9a-fA-F]{64}$/;
 
 function str(env: EnvMap, key: string): string | undefined {
   const v = env[key];
@@ -55,6 +86,21 @@ function parseLatency(v: string | undefined): [number, number] {
 
 /** Reads Kovo settings from the environment, applying the documented defaults. */
 export function loadConfig(env: EnvMap = process.env): KovoConfig {
+  const chain = parseChain(str(env, "KOVO_CHAIN"));
+  const liveTx = flag(env, "KOVO_LIVE_TX");
+  const rawKey = str(env, "BSC_TESTNET_PRIVATE_KEY");
+  // Messages never include the key or any part of it.
+  if (rawKey !== undefined && !KEY_FORMAT.test(rawKey)) {
+    throw new KovoConfigError("BSC_TESTNET_PRIVATE_KEY is set but is not a 32-byte hex private key (64 hex characters, optionally with 0x).");
+  }
+  if (liveTx && chain !== "bsc-testnet") {
+    throw new KovoConfigError("KOVO_LIVE_TX=1 broadcasts real transactions on BSC Testnet only. Set KOVO_CHAIN=bsc-testnet, or KOVO_LIVE_TX=0 for a mainnet dry run.");
+  }
+  if (liveTx && rawKey === undefined) {
+    throw new KovoConfigError(
+      "KOVO_LIVE_TX=1 needs a funded BSC Testnet key: set BSC_TESTNET_PRIVATE_KEY in .env (a testnet-only wallet holding some tBNB from a faucet). It tops up each fresh spending wallet and pays the identity's registration gas. Set KOVO_LIVE_TX=0 for the dry run.",
+    );
+  }
   return {
     nymSocks5Url: str(env, "NYM_SOCKS5_URL") ?? "socks5h://127.0.0.1:1080",
     transport: parseTransport(str(env, "KOVO_TRANSPORT")),
@@ -76,7 +122,36 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     bep322RpcUrl: str(env, "BEP322_RPC_URL") ?? "https://rpc.48.club",
     // Runtime folder for the identity file, not a bundled asset.
     dataDir: path.resolve(/* turbopackIgnore: true */ str(env, "KOVO_DATA_DIR") ?? "data"),
+    chain,
+    liveTx,
+    testnetSponsorConfigured: rawKey !== undefined,
+    testnetTopUpWei: parseBnb("KOVO_TESTNET_TOPUP_BNB", str(env, "KOVO_TESTNET_TOPUP_BNB") ?? "0.002"),
+    swapAmountWei: parseBnb("KOVO_SWAP_AMOUNT_BNB", str(env, "KOVO_SWAP_AMOUNT_BNB") ?? (chain === "bsc-testnet" ? "0.0005" : "0.001")),
+    txPollMs: Math.max(1, Number(str(env, "KOVO_TX_POLL_MS") ?? 2000) || 2000),
   };
+}
+
+/** The testnet sponsor (funding and gas) signer, with the key kept out of every enumerable field. */
+export interface TestnetSponsor {
+  readonly account: PrivateKeyAccount;
+  /** The key's bytes, only for leak checks (assertNoSecrets). Not enumerable, never serialized. */
+  readonly secretForLeakCheck: Uint8Array;
+}
+
+/**
+ * Reads BSC_TESTNET_PRIVATE_KEY as the server/CLI-side testnet sponsor, or null when it is unset.
+ * The key is never logged, returned, or stored on the config object: the returned object exposes the
+ * viem account (which holds no key field) and, non-enumerably, the bytes for leak checks.
+ */
+export function loadTestnetSponsor(env: EnvMap = process.env): TestnetSponsor | null {
+  const raw = str(env, "BSC_TESTNET_PRIVATE_KEY");
+  if (raw === undefined) return null;
+  if (!KEY_FORMAT.test(raw)) throw new KovoConfigError("BSC_TESTNET_PRIVATE_KEY is set but is not a 32-byte hex private key (64 hex characters, optionally with 0x).");
+  const hex = (raw.startsWith("0x") ? raw : `0x${raw}`).toLowerCase() as `0x${string}`;
+  const out = { account: privateKeyToAccount(hex) } as TestnetSponsor;
+  Object.defineProperty(out, "secretForLeakCheck", { value: Uint8Array.from(Buffer.from(hex.slice(2), "hex")), enumerable: false });
+  Object.defineProperty(out, "toJSON", { value: () => ({ address: out.account.address }), enumerable: false });
+  return out;
 }
 
 export const CONTRACTS = {
@@ -94,4 +169,18 @@ export const CONTRACTS = {
     97: "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd",
   },
   bscUsdt: "0x55d398326f99059fF775485246999027B3197955",
+  /**
+   * BSC Testnet trade token, checked on chain 97 on 2026-12-28: BUSD (18 decimals) in the
+   * PancakeSwap V2 pair 0x85EcDcdd01EbE0BfD0Aba74B81Ca6d7F4A53582b (factory
+   * 0x6725F303b657a9451d8BA641348b6761A6CC7a17), about 12.46 WBNB and 5,841 BUSD in reserve;
+   * getAmountsOut(0.0005 tBNB, [WBNB, BUSD]) returned 0.2338 BUSD.
+   */
+  busdTestnet: "0x78867BbEeF44f2326bF8DDd1941a4439382EF2A7",
+  pancakeV2Factory: { 97: "0x6725F303b657a9451d8BA641348b6761A6CC7a17" },
+  pancakeV2PairWbnbBusdTestnet: "0x85EcDcdd01EbE0BfD0Aba74B81Ca6d7F4A53582b",
+} as const;
+
+export const CHAINS = {
+  "bsc-mainnet": { id: 56, name: "BSC Mainnet", explorer: "https://bscscan.com" },
+  "bsc-testnet": { id: 97, name: "BSC Testnet", explorer: "https://testnet.bscscan.com" },
 } as const;

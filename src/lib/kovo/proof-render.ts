@@ -124,7 +124,8 @@ export function renderProofMarkdown(r: ProofReport): string {
     ["Balance override used in simulation", yes(ev.swap.direct?.balanceOverrideUsed), yes(ev.swap.kovo?.balanceOverrideUsed)],
     ["Gas limit from", ev.swap.direct?.gasSource ?? "n/a", ev.swap.kovo?.gasSource ?? "n/a"],
     ["Submission accepted (dry run)", yes(ev.swap.direct?.submissionAccepted), yes(ev.swap.kovo?.submissionAccepted)],
-    ["Broadcast", "no: signed dry run, not broadcast", "no: signed dry run, not broadcast"],
+    ["Broadcast", broadcastText(ev.swap.direct), broadcastText(ev.swap.kovo)],
+    ...(ev.swap.kovo?.onchain?.length ? ev.swap.kovo.onchain.map((t) => [t.label, "n/a", `${t.explorerUrl} (block ${t.blockNumber}, gas ${t.gasUsed})`]) : []),
     ["Forwarding headers trusted by the trade endpoint", trustText(ev.swap.direct?.forwardedHeaders), trustText(ev.swap.kovo?.forwardedHeaders)],
   ]));
   out.push("");
@@ -287,6 +288,12 @@ export function savePreparedReport(p: PreparedReport, dir = p.dir) {
 }
 
 /** Prepares, checks and writes. Throws (writing nothing) if any unexpected address is left. */
+function broadcastText(e: { broadcast: boolean; chainId?: number; explorerUrl?: string | null } | null | undefined): string {
+  if (!e) return "n/a";
+  if (!e.broadcast) return "no: signed dry run, not broadcast";
+  return `yes: BSC Testnet (chain ${e.chainId ?? 97}), mined: ${e.explorerUrl ?? "?"}`;
+}
+
 export function writeProofReport(r: ProofReport, opts: { reportsDir?: string; outDir?: string; secrets?: Uint8Array[]; redactIps?: string[] } = {}) {
   const p = prepareProofReport(r, opts);
   if (p.unexpectedIps.length) throw new Error(`Refusing to write the report: ${p.unexpectedIps.length} IP address(es) are not measured exits`);

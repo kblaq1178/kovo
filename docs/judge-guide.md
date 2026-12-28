@@ -8,8 +8,10 @@
   and when you run Kovo locally with Nym.
 - **Payments are signed but not settled.** The demo seller verifies a real EIP-712 authorization;
   no tokens move.
-- **Trades are a signed dry run, not broadcast.** They are real PancakeSwap V2 transactions,
-  simulated and signed, then submitted to a dry-run BEP-322 simulator.
+- **Trades are a signed dry run by default.** They are real PancakeSwap V2 transactions on BSC
+  Testnet, simulated and signed, then submitted to a dry-run BEP-322 simulator; the hosted website
+  works this way. With live BSC Testnet transactions turned on (`--live-tx` and a funded testnet
+  key), the With-Kovo trade is broadcast and mined, with a BscScan link for each transaction.
 - **Transactions on BNB Chain stay public,** including trade amounts. Kovo does not claim
   on-chain address privacy, anonymity, or MEV protection.
 - **Privacy Pools funding is simulated** and optional.
@@ -49,5 +51,5 @@
 | --- | --- |
 | Network-flow coverage | Report Part 1; `src/lib/kovo/transport/` (socks5h only, fail closed, direct-egress guard, local-DNS trap) |
 | Routing report | `reports/live-nym/` (live run), `npm run proof`, the website's report |
-| End-to-end on BNB Chain | `npm run kovo -- run`, the website demo, `npm test` (152 tests) |
+| End-to-end on BNB Chain | `npm run kovo -- run`, the website demo, `npm test` (168 tests) |
 | BNB stack | ERC-8004 identity reads, ERC-5564 spending wallet, x402/B402 seller, BSC JSON-RPC, PancakeSwap V2 + BEP-322 dry run |

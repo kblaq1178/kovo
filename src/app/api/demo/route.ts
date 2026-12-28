@@ -18,7 +18,8 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as { mode?: string };
     const mode = body.mode ?? "both";
     const origin = originFor(request);
-    if (mode === "both") return Response.json(await runDemo(origin, { fresh: true }));
+    // "Run the demo" may broadcast on BSC Testnet when KOVO_LIVE_TX=1 (one live run per cooldown).
+    if (mode === "both") return Response.json(await runDemo(origin, { fresh: true, live: true }));
     if (mode === "direct" || mode === "kovo") return Response.json(await runMode(origin, mode));
     return Response.json({ error: 'mode must be "both", "direct" or "kovo"' }, { status: 400 });
   } catch (e) {

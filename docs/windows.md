@@ -291,6 +291,51 @@ The steps for recording the saved live Nym report (WSL2 Nym client, demo seller 
 simulator, temporary tunnel, `scripts/live-nym-run.ps1`) are in
 [live-nym-verification.md](live-nym-verification.md). Run them only after approval.
 
+## Live BSC Testnet transactions
+
+Off by default: every trade is a signed dry run until you turn this on. You need a **testnet-only**
+wallet; never use a mainnet wallet or your Kovo identity.
+
+1. Open `.env` in Notepad, add the wallet's key on its own line as
+   `BSC_TESTNET_PRIVATE_KEY=0x…`, and save. Don't paste the key anywhere else.
+
+   ```powershell
+   notepad .env
+   ```
+2. Check the settings, and see the sponsor's address (Kovo prints the address, never the key):
+
+   ```powershell
+   npm run kovo -- status
+   ```
+3. Send some tBNB to that address from a BSC Testnet faucet. Each live run uses about 0.0021 tBNB:
+   a 0.002 tBNB top-up to a fresh spending wallet, plus gas.
+4. Dry run of the identity registration (nothing is sent):
+
+   ```powershell
+   npm run kovo -- register-identity
+   ```
+5. Register the identity on BSC Testnet, once:
+
+   ```powershell
+   npm run kovo -- register-identity --live-tx
+   ```
+6. A live run of the three tasks. For a quick check, use the labelled Local Mixnet Proxy Harness
+   (your IP is not hidden; the transactions are real):
+
+   ```powershell
+   $env:KOVO_TRANSPORT = "harness"
+   ```
+   ```powershell
+   npm run kovo -- demo --live-tx
+   ```
+
+   It prints a `https://testnet.bscscan.com/tx/…` link for the sponsor top-up, the ERC-5564
+   announce, and the swap. Close the window, or run `Remove-Item Env:KOVO_TRANSPORT`, to go back to
+   Nym.
+
+To run it through live Nym instead, start the Nym client and the public seller as for the
+[live Nym run](#live-nym-run). A Nym exit cannot reach a seller on your own PC.
+
 ## Linux and macOS
 
 Run the client directly with `bash scripts/start-nym.sh` (options: `--provider`, `--reinit`,

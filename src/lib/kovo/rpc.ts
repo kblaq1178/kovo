@@ -75,7 +75,7 @@ export interface ChainSnapshot {
   /** The account read: the spending wallet in a normal run, the identity only in an identity check. */
   account: { role: AccountRole; address: Address; balanceWei: string; balanceBnb: string; nonce: number };
   erc8004Registry: { address: Address; hasCode: boolean; codeBytes: number };
-  registeredOnChain: false;
+  registeredOnChain: boolean;
   registrationNote: string;
 }
 
@@ -110,7 +110,7 @@ export async function readChainSnapshot(
     account: { role: account.role, address: identity, balanceWei: BigInt(balance).toString(), balanceBnb: formatEther(BigInt(balance)), nonce: Number(BigInt(nonce)) },
     erc8004Registry: { address: registry, hasCode: code !== "0x" && code.length > 2, codeBytes: Math.max(0, (code.length - 2) / 2) },
     registeredOnChain: false,
-    registrationNote: "The identity is not registered on-chain in this demo. Registration is optional and needs gas.",
+    registrationNote: "Spending runs do not read the identity's ERC-8004 registration. Check or register it with `kovo register-identity` (BSC Testnet), kept separate from spending runs.",
   };
 }
 

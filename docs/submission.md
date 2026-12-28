@@ -51,11 +51,13 @@ stops every request instead of sending it directly.
 > the seller received no payment details; and each run paid and signed with its own new wallet.
 >
 > Kovo ships as a TypeScript SDK, a local HTTP proxy that any language can use, a CLI, and two example
-> agents, with 152 automated tests and CI on Ubuntu and Windows.
+> agents, with 168 automated tests and CI on Ubuntu and Windows.
 >
-> Honest limits: transactions on BNB Chain stay public; Nym adds seconds per request; in the demo,
-> payments are signed but not settled and the PancakeSwap trade is a signed dry run, submitted to a
-> BEP-322 simulator, never broadcast.
+> Honest limits: transactions on BNB Chain stay public; Nym adds seconds per request; payments are
+> signed but not settled. In the hosted demo, the PancakeSwap trade is a signed dry run, submitted to
+> a BEP-322 simulator. Run locally with a funded testnet key, the With-Kovo trade is broadcast on BSC
+> Testnet, funded by a testnet sponsor whose public top-up links it to the spending wallet until
+> Privacy Pools replaces it.
 
 **Tech stack:** TypeScript, Node.js 22, Next.js, viem, @noble/curves, Nym (`nym-socks5-client`,
 SOCKS5 with remote DNS), ERC-8004, ERC-5564, x402/B402 (EIP-712), BSC JSON-RPC, PancakeSwap V2,
@@ -70,7 +72,7 @@ BEP-322.
 | --- | --- |
 | Network-flow coverage (30%) | All three agent flows (paid data, BSC RPC reads, trade submission) plus the per-flow IP check go through `socks5h://` to the Nym client. Kovo-mode requests fail closed; direct requests and local DNS lookups are blocked and counted. Every clearnet exception is listed with its reason. |
 | Routing report (25%) | The four-part report from `npm run proof` and the website, in Markdown and JSON, with the saved live Nym run in `reports/live-nym/`. |
-| End-to-end on BNB Chain (25%) | Both modes work end to end; identity and spending wallets; SDK, local proxy, CLI, two example agents; 152 automated tests; CI on Ubuntu and Windows. |
+| End-to-end on BNB Chain (25%) | Both modes work end to end; identity and spending wallets; SDK, local proxy, CLI, two example agents; 168 automated tests; CI on Ubuntu and Windows. |
 | Use of the BNB stack (20%) | ERC-8004 identity reads, ERC-5564 stealth spending wallet, x402/B402 payment authorization, BSC JSON-RPC (mainnet and testnet), PancakeSwap V2 trade with BEP-322 private submission (dry run). |
 
 ## Results from the saved live Nym run

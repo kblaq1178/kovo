@@ -12,10 +12,10 @@ import type { Address } from "viem";
 import { identityFromPrivateKey, type IdentityWallet } from "./crypto/identity";
 import { randomPrivateKey } from "./crypto/keys";
 import { runPaidDataFlow, type PaidDataResult } from "./paid-data";
-import { readChainSnapshot, quotePancakeV2, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc";
+import { readChainSnapshot, quotePancakeV2, rpcCall, RpcError, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc";
 import { isLoopbackAddress } from "./scrub";
 import { createSession, publicSession, type KovoMode, type KovoSession } from "./session";
-import { runSwapDryRun, type SwapParams, type SwapResult } from "./swap";
+import { runSwapDryRun, type LiveTxOptions, type SwapParams, type SwapResult } from "./swap";
 import {
   KovoConfigError,
   KovoFailClosedError,
@@ -26,7 +26,8 @@ import {
   type Route,
 } from "./transport/index";
 import { CONTRACTS } from "./config";
-import { getAddress } from "viem";
+import { encodeFunctionData, getAddress, type Hex } from "viem";
+import { ERC8004_IDENTITY_ABI } from "./onchain";
 
 export interface FlowUrls {
   alphaUrl: string;
@@ -36,7 +37,12 @@ export interface FlowUrls {
   ipEchoUrl: string;
   /** IPv6-only echo; when set, every flow also measures its IPv6 egress address. */
   ipEchoV6Url?: string;
+  /** The chain trades run on. Omitted: BSC Mainnet. Kovo's config (KOVO_CHAIN) defaults to BSC Testnet. */
+  tradeChain?: "bsc-mainnet" | "bsc-testnet";
 }
+
+/** Live BSC Testnet broadcast for the With-Kovo trade: the sponsor and its top-up. */
+export type FlowLiveTx = Omit<LiveTxOptions, "announcement">;
 
 export interface RpcFlowResult {
   ok: boolean;
@@ -51,6 +57,8 @@ export interface FlowContext {
   session: KovoSession;
   urls: FlowUrls;
   swapParams?: SwapParams;
+  /** Broadcast the trade for real on BSC Testnet (Kovo mode only; never in the lost-connection test). */
+  live?: FlowLiveTx;
 }
 
 /** A remote Nym exit cannot reach this machine's loopback address. */
@@ -85,12 +93,17 @@ export async function rpcFlow(c: FlowContext): Promise<RpcFlowResult> {
 }
 
 export async function swapFlow(c: FlowContext): Promise<SwapResult> {
-  assertReachableByExit(c.transport, c.urls.bep322Url);
+  const testnet = c.urls.tradeChain === "bsc-testnet";
+  const live = c.live && testnet && c.session.mode === "kovo" ? c.live : undefined;
+  if (c.live && !live) throw new KovoConfigError("Live transactions run only for the With-Kovo trade on BSC Testnet (KOVO_CHAIN=bsc-testnet)");
+  if (!live) assertReachableByExit(c.transport, c.urls.bep322Url);
   return runSwapDryRun(rpcCtx(c, "swap"), {
-    rpcUrl: c.urls.rpcUrl,
+    rpcUrl: testnet ? c.urls.testnetRpcUrl : c.urls.rpcUrl,
     bep322Url: c.urls.bep322Url,
     account: c.session.spendingAccount,
     params: c.swapParams,
+    chainId: testnet ? 97 : 56,
+    ...(live ? { live: { ...live, announcement: c.session.announcement } } : {}),
   });
 }
 
@@ -178,7 +191,8 @@ export async function runThreeFlows(c: FlowContext): Promise<FlowRun> {
   if (c.transport.mode !== c.session.mode) throw new Error("transport mode and session mode differ");
   const paid = await runOne(c, "paid-data", c.urls.alphaUrl, () => paidDataFlow(c));
   const rpc = await runOne(c, "rpc", c.urls.rpcUrl, () => rpcFlow(c));
-  const swap = await runOne(c, "swap", c.urls.bep322Url, () => swapFlow(c));
+  const swapDestination = c.live && c.session.mode === "kovo" && c.urls.tradeChain === "bsc-testnet" ? c.urls.testnetRpcUrl : c.urls.bep322Url;
+  const swap = await runOne(c, "swap", swapDestination, () => swapFlow(c));
   return {
     mode: c.session.mode,
     transport: {
@@ -220,6 +234,8 @@ export function compareRuns(direct: FlowRun, kovo: FlowRun): ComparisonRow[] {
     { detail: "Route", withoutKovo: direct.transport.label, withKovo: kovo.transport.label },
     { detail: "Wallet used to pay", withoutKovo: show(dPaid?.receipt?.payer), withKovo: show(kPaid?.receipt?.payer) },
     { detail: "Wallet used to sign the trade", withoutKovo: show(dSwap?.signedTx.recoveredSigner), withKovo: show(kSwap?.signedTx.recoveredSigner) },
+    // Only when the With-Kovo trade was broadcast, so dry runs keep the same rows.
+    ...(kSwap?.broadcast ? [{ detail: "Trade", withoutKovo: dSwap?.broadcast ? `broadcast: ${dSwap.txHash}` : "signed dry run, not broadcast", withKovo: `broadcast on BSC Testnet: ${kSwap.txHash}` }] : []),
     { detail: "Public identity pays and signs", withoutKovo: direct.session.identityIsSpender ? "yes" : "no", withKovo: kovo.session.identityIsSpender ? "yes" : "no" },
     { detail: "IP address the seller saw", withoutKovo: dObs?.callerIp ?? "not recorded", withKovo: kObs?.callerIp ?? "not recorded" },
     { detail: "resource_url the seller received", withoutKovo: show(dObs?.resourceUrl), withKovo: show(kObs?.resourceUrl) },
@@ -247,6 +263,8 @@ export async function runComparison(opts: {
   swapParams?: SwapParams;
   /** Called with each session created, e.g. so a report writer can check no key leaked. */
   onSession?: (s: KovoSession) => void;
+  /** Broadcast the With-Kovo trade on BSC Testnet. The Without-Kovo trade stays a signed dry run. */
+  live?: FlowLiveTx;
 }) {
   const directSession = createSession({ mode: "direct", identity: opts.identity });
   const kovoSession = createSession({ mode: "kovo", identity: opts.identity, sessionLabel: opts.sessionLabel });
@@ -263,6 +281,7 @@ export async function runComparison(opts: {
     session: kovoSession,
     urls: opts.urls,
     swapParams: opts.swapParams,
+    ...(opts.live ? { live: opts.live } : {}),
   });
   return { direct: directRun, kovo: kovoRun, changes: compareRuns(directRun, kovoRun) };
 }
@@ -308,6 +327,16 @@ export async function runIdentityCheck(opts: {
     const account = { role: "identity" as const, address: opts.identity.address };
     const mainnet = await readChainSnapshot(ctx, opts.urls.rpcUrl, "bsc-mainnet", account);
     const testnet = await readChainSnapshot(ctx, opts.urls.testnetRpcUrl, "bsc-testnet", account);
+    // The identity's ERC-8004 registration on BSC Testnet (an identity-only read, never in a spending run).
+    try {
+      const data = encodeFunctionData({ abi: ERC8004_IDENTITY_ABI, functionName: "balanceOf", args: [opts.identity.address] });
+      const held = BigInt(await rpcCall<Hex>(ctx, opts.urls.testnetRpcUrl, "eth_call", [{ to: testnet.erc8004Registry.address, data }, "latest"]));
+      testnet.registeredOnChain = held > 0n;
+      testnet.registrationNote = held > 0n ? `Registered on BSC Testnet (${held} agent identit${held === 1n ? "y" : "ies"}).` : "Not registered on BSC Testnet yet: run `kovo register-identity --live-tx`.";
+    } catch (e) {
+      if (!(e instanceof RpcError)) throw e;
+      testnet.registrationNote = `Could not read the BSC Testnet registration: ${e.message}`;
+    }
     const ok = mainnet.chainIdMatches && testnet.chainIdMatches;
     return {
       ok,
@@ -332,6 +361,7 @@ export function flowUrlsFromConfig(c: {
   bscTestnetRpcUrl: string;
   ipEchoUrl: string;
   ipEchoV6Url?: string;
+  chain?: "bsc-mainnet" | "bsc-testnet";
 }): FlowUrls {
   const base = (c.publicBaseUrl ?? c.baseUrl).replace(/\/+$/, "");
   return {
@@ -341,5 +371,6 @@ export function flowUrlsFromConfig(c: {
     testnetRpcUrl: c.bscTestnetRpcUrl,
     ipEchoUrl: c.ipEchoUrl,
     ...(c.ipEchoV6Url ? { ipEchoV6Url: c.ipEchoV6Url } : {}),
+    ...(c.chain ? { tradeChain: c.chain } : {}),
   };
 }
