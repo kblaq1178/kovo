@@ -80,9 +80,12 @@ from the spending wallet. Off chain, the seller still receives only the minimal 
 headers. On chain, the payment itself is public:
 - **Who paid whom:** the spending wallet paid the seller's address 0.0001 tBNB, at a public time.
   The spending wallet is fresh for each session, and already linked to the sponsor by its top-up.
-- **The resource hash:** the contract records `keccak256(resource)`. For a known path such as
-  `/api/v1/alpha`, anyone can compute that hash, so the chain shows which resource was bought.
-  Off chain, `resource_url`, `description` and `reason` are still never sent.
+- **The resource stays private:** the contract records only a commitment,
+  `keccak256(resource || nonce || salt)`. The nonce is public in the `PaymentSettled` event, but the
+  salt (the on-chain offer's MAC, keyed by the seller's secret) never goes on chain, so observers
+  cannot test known paths such as `/api/v1/alpha`. The payer has the salt from the challenge, and
+  the seller recomputes it to check the commitment. Off chain, `resource_url`, `description` and
+  `reason` are still never sent.
 - **Every transaction goes through the transport:** the payment and the receipt polling go through
   Kovo's transport, so they stop when Nym is down. The seller reads the receipt over its own
   connection.

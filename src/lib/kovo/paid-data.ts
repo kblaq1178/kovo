@@ -13,7 +13,7 @@ import {
   ONCHAIN_AUTHORIZATION_FIELDS,
   X402_SCHEME,
   onchainTerms,
-  resourceHash,
+  resourceCommitment,
   decodeHeaderJson,
   encodeHeaderJson,
   signPayment,
@@ -160,7 +160,7 @@ export async function runPaidDataFlow(
         amountWei: BigInt(challenge.onchain!.amount),
         nonce: challenge.nonce,
         expiry: challenge.expiry,
-        resourceHash: resourceHash(challenge.resource),
+        resourceCommitment: resourceCommitment(challenge.resource, challenge.nonce, challenge.onchain!.mac),
       }, onchain.tx);
     } catch (e) {
       if (!(e instanceof TxFailedError) && !(e instanceof RpcError)) throw e;

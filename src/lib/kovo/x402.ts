@@ -6,7 +6,7 @@
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, randomBytes, utf8ToBytes } from "@noble/hashes/utils";
-import { getAddress, keccak256, recoverTypedDataAddress, stringToBytes, type Address, type Hex } from "viem";
+import { concat, getAddress, hexToBytes, keccak256, recoverTypedDataAddress, stringToBytes, type Address, type Hex } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { CONTRACTS } from "./config";
 
@@ -76,9 +76,15 @@ export function onchainMac(key: Uint8Array, t: PaymentTerms, settlementContract:
   return `0x${bytesToHex(hmac(sha256, key, utf8ToBytes(canonical)))}`;
 }
 
-/** What the contract records as the resource: keccak256 of its path. */
-export function resourceHash(resource: string): Hex {
-  return keccak256(stringToBytes(resource));
+/**
+ * What the contract records about the resource: keccak256(resource || nonce || salt), where the
+ * salt is the on-chain offer's MAC (32 bytes, keyed by the seller's secret). The nonce is public in
+ * the PaymentSettled event, but the salt never goes on chain, so observers cannot test known paths;
+ * the payer has the MAC from the challenge, and the seller recomputes it.
+ */
+export function resourceCommitment(resource: string, nonce: Hex, salt: Hex): Hex {
+  if (hexToBytes(nonce).length !== 32 || hexToBytes(salt).length !== 32) throw new Error("resourceCommitment needs a 32-byte nonce and a 32-byte salt");
+  return keccak256(concat([stringToBytes(resource), nonce, salt]));
 }
 
 export const PAYMENT_TYPES = {

@@ -10,13 +10,14 @@ contract KovoX402Settlement {
     /// @notice Whether a payer has already used a nonce.
     mapping(address => mapping(bytes32 => bool)) public usedNonces;
 
-    event PaymentSettled(address indexed payer, address indexed recipient, uint256 amount, bytes32 indexed nonce, bytes32 resourceHash);
+    event PaymentSettled(address indexed payer, address indexed recipient, uint256 amount, bytes32 indexed nonce, bytes32 resourceCommitment);
 
     /// @param recipient    who receives the payment (the seller)
     /// @param nonce        the seller's challenge nonce
     /// @param expiry       the challenge's expiry (unix seconds); later calls revert
-    /// @param resourceHash keccak256 of the paid resource's path
-    function pay(address payable recipient, bytes32 nonce, uint256 expiry, bytes32 resourceHash) external payable {
+    /// @param resourceCommitment keccak256(resource || nonce || salt), with a salt that only the payer
+    ///                           and the seller know, so the chain does not reveal which resource was paid for
+    function pay(address payable recipient, bytes32 nonce, uint256 expiry, bytes32 resourceCommitment) external payable {
         require(msg.value > 0, "KovoX402: zero value");
         require(recipient != address(0), "KovoX402: zero recipient");
         require(block.timestamp <= expiry, "KovoX402: expired");
@@ -27,6 +28,6 @@ contract KovoX402Settlement {
         (bool ok, ) = recipient.call{value: msg.value}("");
         require(ok, "KovoX402: transfer failed");
 
-        emit PaymentSettled(msg.sender, recipient, msg.value, nonce, resourceHash);
+        emit PaymentSettled(msg.sender, recipient, msg.value, nonce, resourceCommitment);
     }
 }

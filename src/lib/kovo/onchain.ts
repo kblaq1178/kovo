@@ -365,12 +365,12 @@ export async function deploySettlement(
 }
 
 export const SETTLEMENT_EVENT_ABI = parseAbi([
-  "function pay(address recipient, bytes32 nonce, uint256 expiry, bytes32 resourceHash) payable",
-  "event PaymentSettled(address indexed payer, address indexed recipient, uint256 amount, bytes32 indexed nonce, bytes32 resourceHash)",
+  "function pay(address recipient, bytes32 nonce, uint256 expiry, bytes32 resourceCommitment) payable",
+  "event PaymentSettled(address indexed payer, address indexed recipient, uint256 amount, bytes32 indexed nonce, bytes32 resourceCommitment)",
 ]);
 
-export function payCalldata(recipient: Address, nonce: Hex, expiry: number, resourceHashHex: Hex): Hex {
-  return encodeFunctionData({ abi: SETTLEMENT_EVENT_ABI, functionName: "pay", args: [getAddress(recipient), nonce, BigInt(expiry), resourceHashHex] });
+export function payCalldata(recipient: Address, nonce: Hex, expiry: number, commitment: Hex): Hex {
+  return encodeFunctionData({ abi: SETTLEMENT_EVENT_ABI, functionName: "pay", args: [getAddress(recipient), nonce, BigInt(expiry), commitment] });
 }
 
 /** Pays an x402 challenge on chain 97 from the spending wallet and waits for the mined receipt. */
@@ -378,11 +378,11 @@ export async function payOnChain(
   ctx: RpcContext,
   rpcUrl: string,
   payer: PrivateKeyAccount,
-  p: { settlementContract: Address; recipient: Address; amountWei: bigint; nonce: Hex; expiry: number; resourceHash: Hex },
+  p: { settlementContract: Address; recipient: Address; amountWei: bigint; nonce: Hex; expiry: number; resourceCommitment: Hex },
   opts?: Parameters<typeof sendRawAndWait>[3],
 ): Promise<TxRecord> {
   return (
-    await signAndSend(ctx, rpcUrl, payer, { to: p.settlementContract, value: p.amountWei, data: payCalldata(p.recipient, p.nonce, p.expiry, p.resourceHash), label: "x402 payment (KovoX402Settlement.pay)" }, opts)
+    await signAndSend(ctx, rpcUrl, payer, { to: p.settlementContract, value: p.amountWei, data: payCalldata(p.recipient, p.nonce, p.expiry, p.resourceCommitment), label: "x402 payment (KovoX402Settlement.pay)" }, opts)
   ).record;
 }
 
@@ -392,13 +392,13 @@ export interface ExpectedSettlement {
   recipient: Address;
   amountWei: bigint;
   nonce: Hex;
-  resourceHash: Hex;
+  resourceCommitment: Hex;
 }
 
 /**
  * Checks a transaction receipt against the payment the seller expects: mined successfully, sent to
  * the settlement contract, and a PaymentSettled log from it with exactly this payer, recipient,
- * amount, nonce and resource hash. Returns null when it matches, else the reason.
+ * amount, nonce and resource commitment. Returns null when it matches, else the reason.
  */
 export function checkSettlementReceipt(receipt: (Receipt & { to?: Address | null }) | null, e: ExpectedSettlement): string | null {
   if (!receipt) return "tx-not-found";
@@ -415,7 +415,7 @@ export function checkSettlementReceipt(receipt: (Receipt & { to?: Address | null
         getAddress(a.recipient) === getAddress(e.recipient) &&
         a.amount === e.amountWei &&
         a.nonce.toLowerCase() === e.nonce.toLowerCase() &&
-        a.resourceHash.toLowerCase() === e.resourceHash.toLowerCase()
+        a.resourceCommitment.toLowerCase() === e.resourceCommitment.toLowerCase()
       ) return null;
     } catch {
       /* another event */

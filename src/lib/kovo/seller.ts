@@ -21,7 +21,7 @@ import {
   ONCHAIN_SETTLEMENT_NOTE,
   onchainMac,
   onchainTerms,
-  resourceHash,
+  resourceCommitment,
   type OnchainOffer,
   type PaymentAuthorization,
   type PaymentChallenge,
@@ -363,7 +363,8 @@ export class AlphaSeller {
         recipient: this.onchain!.recipient,
         amountWei: this.onchain!.priceWei,
         nonce: auth.nonce,
-        resourceHash: resourceHash(resource),
+        // The salt is the on-chain offer's MAC, which this seller recomputed above (expectedMac).
+        resourceCommitment: resourceCommitment(resource, auth.nonce, expectedMac),
       });
       if (problem) return fail(problem);
       settled = { blockNumber: Number(BigInt(receipt!.blockNumber)) };

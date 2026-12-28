@@ -6,7 +6,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createEVM } from "@ethereumjs/evm";
 import { Address, bytesToHex, createAccount, hexToBytes } from "@ethereumjs/util";
-import { decodeEventLog, encodeFunctionData, keccak256, toBytes, type Hex } from "viem";
+import { decodeEventLog, encodeFunctionData, keccak256, toBytes, toEventSelector, toFunctionSelector, type Hex } from "viem";
 import { compileSettlement, renderArtifact } from "../src/lib/kovo/contracts/compile";
 import { X402_SETTLEMENT_ABI, X402_SETTLEMENT_BYTECODE, X402_SETTLEMENT_RUNTIME_BYTECODE } from "../src/lib/kovo/contracts/x402-settlement";
 
@@ -44,6 +44,12 @@ describe("KovoX402Settlement (real bytecode)", () => {
     expect(renderArtifact(compiled)).toBe(fs.readFileSync(path.resolve("src/lib/kovo/contracts/x402-settlement.ts"), "utf8"));
   }, 60_000);
 
+  it("keeps the pay selector and the PaymentSettled topic (only parameter names changed)", () => {
+    expect(toFunctionSelector("pay(address,bytes32,uint256,bytes32)")).toBe("0x29703ee9");
+    expect(X402_SETTLEMENT_RUNTIME_BYTECODE).toContain(toFunctionSelector("pay(address,bytes32,uint256,bytes32)").slice(2));
+    expect(X402_SETTLEMENT_RUNTIME_BYTECODE).toContain(toEventSelector("PaymentSettled(address,address,uint256,bytes32,bytes32)").slice(2));
+  });
+
   it("deploys, and the code at the new address is the runtime bytecode in the artifact", async () => {
     expect(bytesToHex(await evm.stateManager.getCode(contract))).toBe(X402_SETTLEMENT_RUNTIME_BYTECODE);
   });
@@ -57,7 +63,7 @@ describe("KovoX402Settlement (real bytecode)", () => {
     expect(await balance(contract.toString())).toBe(0n);
     const [, topics, data] = r.execResult.logs![0]!;
     const ev = decodeEventLog({ abi: X402_SETTLEMENT_ABI, topics: topics.map((t) => bytesToHex(t)) as [Hex, ...Hex[]], data: bytesToHex(data) as Hex });
-    expect(ev).toMatchObject({ eventName: "PaymentSettled", args: { payer: PAYER.toString(), recipient: RECIPIENT, amount: 10n ** 14n, nonce, resourceHash: RESOURCE } });
+    expect(ev).toMatchObject({ eventName: "PaymentSettled", args: { payer: PAYER.toString(), recipient: RECIPIENT, amount: 10n ** 14n, nonce, resourceCommitment: RESOURCE } });
     const used = await evm.runCall({ caller: PAYER, to: contract, gasLimit: 100_000n, data: hexToBytes(encodeFunctionData({ abi: X402_SETTLEMENT_ABI, functionName: "usedNonces", args: [PAYER.toString() as Hex, nonce] })) });
     expect(BigInt(bytesToHex(used.execResult.returnValue))).toBe(1n);
   });

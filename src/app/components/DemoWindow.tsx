@@ -14,7 +14,8 @@ const ROWS = [
   "resource_url the seller received",
   "Identifying headers the seller received",
   "IP address the seller saw",
-  // Only present when the With-Kovo trade was broadcast on BSC Testnet.
+  // Only present when the With-Kovo payment settled, or the trade was broadcast, on BSC Testnet.
+  "Payment",
   "Trade",
 ];
 const shortIfAddress = (v: string) =>
@@ -99,7 +100,7 @@ export function DemoWindow() {
               <thead><tr><th scope="col">Task</th><th scope="col">Without Kovo</th><th scope="col">With Kovo</th></tr></thead>
               <tbody>
                 {snapshot && ([
-                  ["Buying market data", "paidData", "Payments are signed but not settled."],
+                  ["Buying market data", "paidData", snapshot.kovo.payment?.settled ? "Settled on BSC Testnet and mined." : "Payments are signed but not settled."],
                   ["Checking BNB Chain", "rpc", snapshot.kovo.blockNumber ? `Block ${snapshot.kovo.blockNumber.toLocaleString("en-US")}` : ""],
                   ["Preparing a trade", "swap", snapshot.kovo.trade?.broadcast ? "Broadcast on BSC Testnet and mined." : "Signed dry run, not broadcast."],
                 ] as const).map(([name, key, note]) => (
@@ -113,7 +114,11 @@ export function DemoWindow() {
             </table>
             {snapshot?.kovo.trade?.broadcast && snapshot.kovo.trade.txs.length > 0 && (
               <div className="txlist">
-                <p className="muted small">BSC Testnet transactions, With Kovo (test funds only; the Without-Kovo trade stays a signed dry run):</p>
+                <p className="muted small">
+                  {snapshot.kovo.payment?.settled
+                    ? "BSC Testnet transactions, With Kovo (test funds only; Without Kovo, the payment stays signed but not settled and the trade a signed dry run):"
+                    : "BSC Testnet transactions, With Kovo (test funds only; the Without-Kovo trade stays a signed dry run):"}
+                </p>
                 <ul>
                   {snapshot.kovo.trade.txs.map((t) => (
                     <li key={t.txHash}>

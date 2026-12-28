@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { getAddress, keccak256, toBytes, type Address, type Hex } from "viem";
+import { concat, getAddress, keccak256, toBytes, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity";
 import { fromHex } from "../src/lib/kovo/crypto/keys";
@@ -18,7 +18,7 @@ import { validateOnchainOffer } from "../src/lib/kovo/paid-data";
 import { ALPHA_PATH, AlphaSeller } from "../src/lib/kovo/seller";
 import { createSession } from "../src/lib/kovo/session";
 import { EgressLedger, KovoFailClosedError, KovoTransport, resolveTransport, type TransportStatus } from "../src/lib/kovo/transport";
-import { ONCHAIN_AUTHORIZATION_FIELDS, ONCHAIN_PRICE_WEI, encodeHeaderJson, onchainTerms, resourceHash, signPayment, type PaymentChallenge } from "../src/lib/kovo/x402";
+import { ONCHAIN_AUTHORIZATION_FIELDS, ONCHAIN_PRICE_WEI, encodeHeaderJson, onchainTerms, resourceCommitment, signPayment, type PaymentChallenge } from "../src/lib/kovo/x402";
 import { createKovoClient } from "../src/sdk/index";
 import { main } from "../src/cli/index";
 import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
@@ -136,9 +136,9 @@ describe("AlphaSeller verifies on-chain settlement", () => {
     const r = await s.handle({ method: "GET", path: ALPHA_PATH, headers: { "x-payment": encodeHeaderJson(auth) } });
     return { status: r.status, body: JSON.parse(r.body) };
   };
-  const payFor = (c: PaymentChallenge, over: Partial<{ amountWei: bigint; nonce: Hex; expiry: number; recipient: Address; from: ReturnType<typeof privateKeyToAccount> }> = {}) =>
+  const payFor = (c: PaymentChallenge, over: Partial<{ amountWei: bigint; nonce: Hex; expiry: number; recipient: Address; from: ReturnType<typeof privateKeyToAccount>; commitment: Hex }> = {}) =>
     payOnChain(ctxOf(direct()), lh(bsc.testnetUrl), over.from ?? payer, {
-      settlementContract: settlement, recipient: over.recipient ?? recipient, amountWei: over.amountWei ?? ONCHAIN_PRICE_WEI, nonce: over.nonce ?? c.nonce, expiry: over.expiry ?? c.expiry, resourceHash: resourceHash(c.resource),
+      settlementContract: settlement, recipient: over.recipient ?? recipient, amountWei: over.amountWei ?? ONCHAIN_PRICE_WEI, nonce: over.nonce ?? c.nonce, expiry: over.expiry ?? c.expiry, resourceCommitment: over.commitment ?? resourceCommitment(c.resource, c.nonce, c.onchain!.mac),
     }, { pollMs: 1 });
 
   it("offers native tBNB on chain 97 through the contract, alongside the unchanged signed terms", async () => {
@@ -181,6 +181,29 @@ describe("AlphaSeller verifies on-chain settlement", () => {
     c = await challenge();
     const elsewhere = await signAndSend(ctxOf(direct()), lh(bsc.testnetUrl), payer, { to: recipient, value: ONCHAIN_PRICE_WEI, gas: 21_000n, label: "plain transfer" }, { pollMs: 1 });
     expect((await submit(await authFor(c, elsewhere.record.txHash))).body.error).toBe("tx-wrong-contract");
+  });
+
+  it("records a salted resource commitment: not reproducible from public data, and an unsalted one is rejected", async () => {
+    const c = await challenge();
+    const tx = await payFor(c);
+    const mined = bsc.mined.find((m) => m.hash === tx.txHash)!;
+    const receipt = await (await fetch(lh(bsc.testnetUrl), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx.txHash] }) })).json() as { result: { logs: { data: string; topics: string[] }[] } };
+    const log = receipt.result.logs[0]!;
+    const onChain = `0x${log.data.slice(66, 130)}`;
+    expect(onChain).toBe(resourceCommitment(c.resource, c.nonce, c.onchain!.mac));
+    // What an observer could compute from public data (the path, and the nonce in the log) does not match.
+    expect(onChain).not.toBe(keccak256(toBytes(c.resource)));
+    expect(onChain).not.toBe(keccak256(concat([toBytes(c.resource), c.nonce])));
+    expect(log.topics[3]).toBe(c.nonce);
+    // The salt (the offer MAC) appears nowhere on chain.
+    const salt = c.onchain!.mac.slice(2).toLowerCase();
+    expect(mined.data.toLowerCase()).not.toContain(salt);
+    expect(JSON.stringify(log).toLowerCase()).not.toContain(salt);
+    expect((await submit(await authFor(c, tx.txHash))).status).toBe(200);
+
+    const c2 = await challenge();
+    const unsalted = await payFor(c2, { commitment: keccak256(concat([toBytes(c2.resource), c2.nonce])) });
+    expect((await submit(await authFor(c2, unsalted.txHash))).body.error).toBe("settlement-mismatch");
   });
 
   it("refuses a txHash when it offers no on-chain settlement", async () => {
