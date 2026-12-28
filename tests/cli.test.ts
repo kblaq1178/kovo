@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,25 +12,52 @@ let bsc: MockBsc;
 let echo: Awaited<ReturnType<typeof startEcho>>;
 let env: Record<string, string | undefined>;
 
-interface Result { code: number | null; stdout: string; stderr: string }
+interface Result { code: number | null; stdout: string; stderr: string; timedOut: boolean }
+
+/** Spawning the CLI (Node plus tsx) is slow on Windows: allow it, and never leave a child behind. */
+const CHILD_TIMEOUT_MS = 30_000;
+const TEST_TIMEOUT_MS = 120_000;
+const children = new Set<ChildProcess>();
 
 function kovo(args: string[], extra: Record<string, string | undefined> = {}, opts: { untilStdout?: RegExp; then?: (out: string) => Promise<void> } = {}): Promise<Result> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [BIN, ...args], { cwd: tmp, env: { ...env, ...extra } as NodeJS.ProcessEnv });
+    // The IPC channel lets the test ask a server command to stop cleanly ("stop"), which works on
+    // Windows too; child.kill() there ends the process without running its shutdown code.
+    const child = spawn(process.execPath, [BIN, ...args], { cwd: tmp, env: { ...env, ...extra } as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    children.add(child);
     let stdout = "";
     let stderr = "";
     let triggered = false;
-    child.stdout.on("data", async (d) => {
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, CHILD_TIMEOUT_MS);
+    child.stdout!.on("data", async (d) => {
       stdout += d;
       if (opts.untilStdout && !triggered && opts.untilStdout.test(stdout)) {
         triggered = true;
-        await opts.then?.(stdout);
-        child.kill("SIGTERM");
+        try {
+          await opts.then?.(stdout);
+        } finally {
+          if (child.connected) child.send("stop");
+          else child.kill();
+        }
       }
     });
-    child.stderr.on("data", (d) => (stderr += d));
-    child.on("close", (code) => resolve({ code, stdout, stderr }));
+    child.stderr!.on("data", (d) => (stderr += d));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      children.delete(child);
+      resolve({ code, stdout, stderr, timedOut });
+    });
   });
+}
+
+/** Stops any child still running and waits until it has exited, so its files are released. */
+async function stopChildren() {
+  await Promise.all([...children].map((c) => new Promise<void>((resolve) => {
+    if (c.exitCode !== null || c.signalCode !== null) return resolve();
+    c.once("exit", () => resolve());
+    c.kill();
+  })));
 }
 
 beforeAll(async () => {
@@ -50,14 +77,16 @@ beforeAll(async () => {
   };
 });
 afterAll(async () => {
+  await stopChildren();
   await bsc.close();
   await echo.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+  // Windows can hold a file briefly after a process exits: retry the removal.
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}, TEST_TIMEOUT_MS);
 
 const NYM_DOWN = { KOVO_TRANSPORT: "nym", NYM_SOCKS5_URL: "socks5h://127.0.0.1:1" };
 
-describe("kovo CLI", () => {
+describe("kovo CLI", { timeout: TEST_TIMEOUT_MS }, () => {
   it("status: labels the harness, and reports Nym unreachable with exit code 1", async () => {
     const h = await kovo(["status"]);
     expect(h.code).toBe(0);
@@ -137,6 +166,7 @@ describe("kovo CLI", () => {
         body = (await (await fetch(`${url}/status`)).json()) as typeof body;
       },
     });
+    expect(r.timedOut).toBe(false);
     expect(body.status?.label).toBe("Local Mixnet Proxy Harness");
     expect(r.stdout).toContain("Stopped.");
     expect(r.code).toBe(0);
@@ -158,6 +188,7 @@ describe("kovo CLI", () => {
         seen.trusted = viaTunnel.forwardedHeaders === "trusted" ? 1 : 0;
       },
     });
+    expect(r.timedOut).toBe(false);
     expect(seen).toEqual({ alpha: 402, bep322: 200, observations: 404, root: 404, trusted: 1 });
     expect(r.stdout).toContain("Forwarding headers: trusted (configured to run behind a tunnel)");
     expect(r.stdout).toContain("never broadcasts");

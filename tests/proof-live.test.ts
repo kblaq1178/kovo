@@ -38,7 +38,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await harness.stop(); await demo.close(); await bsc.close(); await echo.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 /** Gives a harness run the addresses a live run sees. */

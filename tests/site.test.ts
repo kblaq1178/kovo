@@ -42,7 +42,7 @@ afterAll(async () => {
   await bsc.close();
   await echo.close();
   await services.close();
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 const identityKeyHex = () => JSON.parse(fs.readFileSync(path.join(dataDir, "kovo-identity.json"), "utf8")).privateKey.slice(2).toLowerCase();

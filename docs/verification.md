@@ -69,6 +69,27 @@ This is a limit of the container, not of Kovo. Kovo also behaved as designed:
 
 On Kehinde's PC these hosts resolve normally, as in the saved live Nym run.
 
+### First Windows run (Windows PowerShell 5.1, Node.js v26.13.0)
+
+47 of 50 checks passed, including every website, CLI, SDK, proxy, fail-closed, saved live report
+and git identity check. The three that failed were Windows problems in the test and verification
+scripts, now fixed:
+
+1. **`npm test`: 9 CLI test failures.**
+   - 8 tests hit Vitest's 5-second default while starting CLI processes. CLI tests now allow
+     120 seconds per test and 30 seconds per child process; a child that runs over is stopped, and
+     all children are stopped and waited for before cleanup.
+   - The `serve-demo` (and `proxy`) test expected a clean exit, but on Windows `child.kill()` ends
+     the process without running its shutdown code. The tests now ask the server to stop with a
+     "stop" message over Node's IPC channel, which works the same on Windows. Normal use is
+     unchanged: Ctrl+C and SIGTERM still stop it cleanly.
+   - Temp-folder cleanup threw `EPERM`; it now runs after the children exit, with retries.
+2. **Node.js version:** the check now accepts Node.js 22 or newer.
+3. **"Nothing pushed":** a clone of `kovo.bundle` has the bundle file as `origin`. Only a network
+   remote (`http`, `https`, `ssh`, `git`, or `user@host:path`) now counts as pushed.
+4. **Key-like value search:** Windows PowerShell 5.1 dropped the double quotes inside the
+   `git grep` pattern; the pattern is now passed to git in a file.
+
 ## Findings for review (not changed: UI changes need approval)
 
 1. **The full harness label is hidden on mobile until a demo runs.** On phones, the sidebar showing

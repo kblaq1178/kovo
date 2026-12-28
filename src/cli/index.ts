@@ -249,14 +249,37 @@ async function proxy(a: Args): Promise<number> {
   out(`Transport: ${st.label}`);
   if (!st.usable) out(`Every request will be stopped (HTTP 503) until this is fixed: ${st.detail}`);
   out("Endpoints: GET /status, GET /alpha, POST /rpc, POST /swap, POST /forward. Ctrl+C to stop.");
-  await new Promise<void>((resolve) => {
-    const stop = () => resolve();
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-  });
+  await waitForStop();
   await p.close();
   out("Stopped.");
   return 0;
+}
+
+/**
+ * Waits for Ctrl+C (SIGINT) or SIGTERM. When a Node parent started this process with an IPC
+ * channel (tests, scripts), a "stop" message or the parent going away also stops it cleanly:
+ * on Windows, killing a child process cannot run a signal handler.
+ */
+function waitForStop(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      process.off("SIGINT", done);
+      process.off("SIGTERM", done);
+      if (process.send) {
+        process.off("message", onMessage);
+        process.off("disconnect", done);
+        if (process.connected) process.disconnect();
+      }
+      resolve();
+    };
+    const onMessage = (m: unknown) => { if (m === "stop") done(); };
+    process.once("SIGINT", done);
+    process.once("SIGTERM", done);
+    if (process.send) {
+      process.on("message", onMessage);
+      process.once("disconnect", done);
+    }
+  });
 }
 
 async function serveDemo(a: Args): Promise<number> {
@@ -273,10 +296,7 @@ async function serveDemo(a: Args): Promise<number> {
     ? "Forwarding headers: trusted (configured to run behind a tunnel). The caller IP comes from X-Forwarded-For."
     : "Forwarding headers: not trusted. Add --trust-proxy when this runs behind a tunnel.");
   out("Nothing else is served. Point a temporary tunnel at this address only. Ctrl+C to stop.");
-  await new Promise<void>((resolve) => {
-    process.once("SIGINT", () => resolve());
-    process.once("SIGTERM", () => resolve());
-  });
+  await waitForStop();
   await d.close();
   out("Stopped.");
   return 0;

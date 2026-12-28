@@ -14,7 +14,7 @@ function tmp(): string {
   return d;
 }
 afterEach(() => {
-  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 const identity = identityFromPrivateKey(fromHex("0x" + "ab".repeat(32)));

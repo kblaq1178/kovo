@@ -21,7 +21,7 @@ function dirWith(files: Record<string, string>) {
   for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c);
   return d;
 }
-afterEach(() => { vi.unstubAllEnvs(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 describe("saved live Nym report on the website", () => {
   it("summarises the newest report pair", () => {

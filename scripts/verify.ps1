@@ -97,7 +97,10 @@ Write-Host ("PowerShell {0}, Node.js {1}, {2}" -f $PSVersionTable.PSVersion, (& 
 
 # --- Criterion 1: install, typecheck, tests, build; CI runs the same --------------------------
 Write-Host "`n1. Install, typecheck, tests, build" -ForegroundColor Cyan
-Check '1' 'Node.js 22' ((& node --version) -like 'v22.*') (& node --version)
+$nodeVersion = (& node --version)
+$nodeMajor = 0
+[void][int]::TryParse((($nodeVersion -replace '^v', '') -split '\.')[0], [ref]$nodeMajor)
+Check '1' 'Node.js 22 or newer' ($nodeMajor -ge 22) $nodeVersion
 if (-not $SkipInstall) {
   $r = Run 'npm-ci' 'npm' @('ci', '--no-audit', '--no-fund')
   Check '1' 'npm ci' ($r.Code -eq 0) "exit $($r.Code)"
@@ -294,8 +297,15 @@ if (Test-Path $idFile) {
 } else { Check '10' 'Identity private key check' $false 'no data\kovo-identity.json (the website run should have created it)' }
 $keyField = '(?i)"?(private|spending|viewing)_?key"?\s*[:=]\s*"?(0x)?[0-9a-f]{64}'
 $fieldHits = @(Get-ChildItem -Recurse -File -Path $logDir, (Join-Path $root 'reports') | Where-Object { (Get-Content -Raw $_.FullName) -match $keyField }).Count
-& git grep -q -i -E '"?(private|spending|viewing)_?key"?[[:space:]]*[:=][[:space:]]*"?(0x)?[0-9a-f]{64}'
-$fieldInTree = $LASTEXITCODE -eq 0
+# The pattern goes to git in a file: Windows PowerShell 5.1 drops the double quotes inside a
+# command-line argument, which breaks the regular expression.
+$fieldPat = Join-Path $logDir 'key-field-pattern.tmp'
+[IO.File]::WriteAllText($fieldPat, '"?(private|spending|viewing)_?key"?[[:space:]]*[:=][[:space:]]*"?(0x)?[0-9a-f]{64}')
+& git grep -q -i -E -f $fieldPat
+$grepCode = $LASTEXITCODE
+Remove-Item -Force $fieldPat
+$fieldInTree = $grepCode -eq 0
+if ($grepCode -gt 1) { Check '10' 'Key-like value search ran' $false "git grep exit $grepCode" }
 Check '10' 'No key-like values in outputs or tracked files' (($fieldHits -eq 0) -and (-not $fieldInTree)) "$fieldHits in outputs; in tracked files: $fieldInTree"
 
 # --- Criterion 11: git identity on every commit ------------------------------------------------
@@ -306,8 +316,18 @@ $count = @(& git rev-list --all).Count
 Check '11' 'Author and committer on every commit' (($ids.Count -eq 1) -and ($ids[0] -eq $expected)) "$count commits; $($ids.Count) distinct identity"
 $trailers = @(& git log --all --format='%B' | Where-Object { $_ -match '(?i)co-authored-by|signed-off-by|generated with|claude|anthropic|openai|copilot|chatgpt' }).Count
 Check '11' 'No co-author trailers or AI attribution in any commit message' ($trailers -eq 0) "$trailers lines found"
-$remotes = @(& git remote).Count
-Check '11' 'Nothing pushed: no remote configured' ($remotes -eq 0) "$remotes remotes"
+# A clone of kovo.bundle has the bundle file as origin: that is local, not a pushed copy. Only a
+# network remote (http, https, ssh, git, or user@host:path) counts as pushed.
+$network = @()
+$local = @()
+foreach ($name in @(& git remote)) {
+  $urls = @(& git remote get-url --all $name) + @(& git remote get-url --push --all $name)
+  if (@($urls | Where-Object { ($_ -match '^(https?|ssh|git)://') -or ($_ -match '^[^/\\:]+@[^/\\:]+:') }).Count) { $network += $name } else { $local += $name }
+}
+if ($network.Count) { $detail = 'network remote: ' + ($network -join ', ') }
+elseif ($local.Count) { $detail = 'local only: ' + ($local -join ', ') + ' (a bundle or folder)' }
+else { $detail = 'no remote' }
+Check '11' 'Nothing pushed: no network remote configured' ($network.Count -eq 0) $detail
 
 # --- Summary -----------------------------------------------------------------------------------
 $failed = @($script:results | Where-Object { -not $_.pass })
