@@ -114,5 +114,44 @@ destination uses port 443, which Nym exits normally allow.
 
 ## Results
 
-Pending: the approved report files (`kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md` and `.json`)
-will be committed unchanged to `reports/live-nym/`, and their results summarised here.
+Recorded on 2026-12-28 (UTC) on Kehinde's Windows PC (Nym client in WSL2, seller and simulator
+behind a temporary Cloudflare tunnel, `serve-demo --trust-proxy`), at commit `b4dba5a`, with 5 runs
+per mode and live BSC chain data. Reviewed and approved by Kehinde, then committed unchanged:
+
+- [`reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md`](../reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md)
+- [`reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.json`](../reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.json)
+
+**All 8 checks passed:** three flows completed With Kovo (5/5 runs) and Without Kovo (5/5 runs);
+the spending wallet differs from the public identity in every run; payment details removed;
+lost-connection test 3/3 refused, 0 direct fallbacks; 0 direct requests and 0 local DNS lookups in
+Kovo mode; every address the services saw in Kovo mode was a measured Nym exit (10 of 10); IP
+address hidden.
+
+**Source IP.** Through Nym, the measured exit was `141.227.135.132` over IPv4 and
+`2001:41d0:ab04::4:0:79` over IPv6. The seller and the trade endpoint (reached through the tunnel,
+which accepts IPv6) saw the IPv6 exit in all 5 runs; both addresses were measured through Nym, so
+both are verified. The operator's direct connection measured no IPv6 address; its IPv4 address is
+masked as `operator-ip-masked` throughout both files. 141 Kovo-mode requests went through the proxy,
+and the direct comparison needed 0 DNS retries.
+
+**Payment details.** Without Kovo, the seller received the public identity as payer, the
+`resource_url`, `description` and `reason`, and the headers `user-agent`, `accept-language` and
+`x-agent-id`. With Kovo it received a fresh stealth spending wallet as payer, none of those fields,
+and no identifying headers, in all 5 runs. Payments were signed, not settled; trades were a signed
+dry run, never broadcast.
+
+**Latency** (median of 5; min to max in brackets):
+
+| Task | Without Kovo | Through Nym | Added by Nym |
+| --- | --- | --- | --- |
+| Buying market data | 1.4 s (1.3–2.7) | 4.8 s (4.3–6.3) | +3.3 s |
+| Checking BNB Chain | 5.0 s (4.7–6.3) | 42.9 s (40.3–52.5) | +37.8 s |
+| Preparing a trade | 3.5 s (2.3–6.9) | 22.7 s (22.0–23.6) | +19.2 s |
+
+The chain-read and trade times come mostly from the number of requests made one after another, each
+over a new connection through Nym. A proposal to reduce them without weakening privacy or the
+fail-closed behaviour is pending review; it is not implemented.
+
+**Note.** The report's clearnet-exceptions table names `api.ipify.org` for the direct baseline; the
+direct comparison also queried `api6.ipify.org` for IPv6 (it found no direct IPv6 address). Like the
+IPv4 echo, it carries no agent traffic.
