@@ -3,11 +3,10 @@ import { DevTabs } from "./components/DevTabs";
 import { DotArt } from "./components/DotArt";
 import { HeroScene, NavStatus } from "./components/Hero";
 import { KovoProvider } from "./components/KovoProvider";
+import { LiveReportCard } from "./components/LiveReportCard";
 import { ProofParts } from "./components/ProofParts";
 import { B, identityCutRows, logoRows, networkRows, paymentRows, stopRows } from "./components/bitmaps";
 
-/** Shown only once the saved live Nym report exists (Milestone 8). */
-const LIVE_NYM_REPORT_URL: string | null = null;
 
 export default function Page() {
   return (
@@ -106,7 +105,7 @@ export default function Page() {
             <p className="intro">Download a report showing which route each request took, the IP address each service saw, how long each request took, and what information was exposed. You can also simulate a lost connection to confirm that Kovo stops your agent instead of exposing it.</p>
           </div>
           <ProofParts />
-          {LIVE_NYM_REPORT_URL && <p className="live-link"><a href={LIVE_NYM_REPORT_URL}>Saved live Nym report</a></p>}
+          <LiveReportCard />
         </div>
       </section>
 

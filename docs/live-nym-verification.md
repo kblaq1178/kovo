@@ -16,7 +16,7 @@ Kovo's own three flows through live Nym. The steps below run only after approval
     **temporary HTTPS tunnel**. That server serves only `/api/v1/alpha` and `/api/v1/bep322`;
     nothing else from the website is exposed.
   - Flow 2 (chain reads): BSC mainnet `https://bsc-dataseed.bnbchain.org` and testnet
-    `https://data-seed-prebsc-1-s1.bnbchain.org:8545`.
+    `https://bsc-testnet.bnbchain.org` (see "Change after the run" below).
   - IP echo: `https://api.ipify.org` (IPv4) and `https://api6.ipify.org` (IPv6), each measured
     for every flow in every sample, directly and through Nym.
 - **Report settings:** `KOVO_TRANSPORT=nym`, `KOVO_REQUIRE_LIVE_NYM=1`, 5 runs per mode,
@@ -95,15 +95,24 @@ in `reports\live-nym\` (Markdown and JSON) before they are committed.
 
 ## Known risks
 
-- **Exit policy.** Nym exits only connect to destinations their exit policy allows. HTTPS on port
-  443 is normally allowed; the testnet RPC on **port 8545** may be refused. If the run reports the
-  chain-read flow as failed for that reason, rerun with a testnet endpoint on port 443 from BNB
-  Chain's official RPC list, passed as `-TestnetRpcUrl https://…`, and record the change here.
+- **Exit policy.** Nym exits only connect to destinations their exit policy allows. The default
+  endpoints are all HTTPS on port 443. A different endpoint can be passed for one run with
+  `-TestnetRpcUrl https://…`; record any such change here.
 - **Provider quality.** If the Nym check does not pass within a few minutes, pick a new provider:
   `.\scripts\start-nym-wsl.ps1 -Reinit`.
 - **Speed.** Each Kovo-mode request opens a new connection through the mixnet, so a full run with 5
   samples per mode can take several minutes.
 
+## Change after the run: the default testnet endpoint
+
+The previous default, `https://data-seed-prebsc-1-s1.bnbchain.org:8545`, failed DNS resolution
+twice on Kehinde's direct (Without Kovo) connection, while it worked through Nym (where the exit
+resolves names). The approved live run therefore used `-TestnetRpcUrl https://bsc-testnet.bnbchain.org`,
+BNB Chain's testnet endpoint on port 443. That endpoint is now the default
+(`BSC_TESTNET_RPC_URL`), so the default setup matches the recorded run, and every default
+destination uses port 443, which Nym exits normally allow.
+
 ## Results
 
-Pending the live run.
+Pending: the approved report files (`kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md` and `.json`)
+will be committed unchanged to `reports/live-nym/`, and their results summarised here.

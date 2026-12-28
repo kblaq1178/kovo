@@ -150,7 +150,13 @@ details table { margin-top: 10px; }
 .ink table.t th { color: var(--ink-soft); border-color: var(--ink-line); }
 .ink table.t td { border-color: var(--ink-line); }
 .ink table.t td:first-child { color: var(--ink-soft); }
-.live-link { margin: 16px 0 0; }
+.live-card { margin-top: 32px; border: 1px solid var(--paper); border-radius: 14px; padding: 26px 28px; }
+.live-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: flex-start; }
+.live-head h3 { margin: 0 0 6px; font-size: 24px; font-weight: 500; }
+.live-head p { margin: 0; color: var(--ink-soft); font-size: 16px; max-width: 44em; }
+.live-links { display: flex; gap: 12px; flex-wrap: wrap; }
+.live-body { margin-top: 20px; }
+.live-note { margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); }
 
 .dev-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; margin-top: 40px; }
 .codehead { font-size: 15px; font-weight: 600; margin: 26px 0 10px; }

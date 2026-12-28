@@ -61,7 +61,8 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     requireLiveNym: flag(env, "KOVO_REQUIRE_LIVE_NYM"),
     harnessLatencyMs: parseLatency(str(env, "KOVO_HARNESS_LATENCY_MS")),
     bscRpcUrl: str(env, "BSC_RPC_URL") ?? "https://bsc-dataseed.bnbchain.org",
-    bscTestnetRpcUrl: str(env, "BSC_TESTNET_RPC_URL") ?? "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
+    // BNB Chain's testnet endpoint on port 443 (see docs/live-nym-verification.md for why).
+    bscTestnetRpcUrl: str(env, "BSC_TESTNET_RPC_URL") ?? "https://bsc-testnet.bnbchain.org",
     ipEchoUrl: str(env, "IP_ECHO_URL") ?? "https://api.ipify.org?format=json",
     ipEchoV6Url: env["IP_ECHO_V6_URL"] === undefined ? "https://api6.ipify.org?format=json" : str(env, "IP_ECHO_V6_URL"),
     publicBaseUrl: str(env, "KOVO_PUBLIC_BASE_URL"),
