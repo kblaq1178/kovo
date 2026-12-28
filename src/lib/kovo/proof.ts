@@ -230,10 +230,12 @@ export function buildProofReport(input: ProofInput): ProofReport {
   }));
 
   const unexpected = input.kovoLedgerRecords.filter((r) => r.route === "clearnet" && !r.exception);
+  // Both echo services (IPv4 and, when configured, IPv6) are measured directly.
+  const echoHosts = [...new Set([input.urls.ipEchoUrl, input.urls.ipEchoV6Url].filter((u): u is string => !!u).map(hostOf))];
   const clearnetExceptions: ClearnetException[] = [
-    { name: "Direct IP baseline", destination: hostOf(input.urls.ipEchoUrl), reason: "Measures the operator's real IP for the comparison in Part 2. Carries no agent traffic.", expected: true },
+    { name: "Direct IP baseline", destination: echoHosts.join(", "), reason: `Measures the operator's real IP${echoHosts.length > 1 ? " (IPv4 and IPv6)" : ""} for the comparison in Part 2. Carries no agent traffic.`, expected: true },
     { name: "Browser to the Kovo website's own API", destination: "the website's own origin", reason: "The page talks to its own server, which then runs the flows. Not agent traffic.", expected: true },
-    { name: "Without-Kovo comparison runs", destination: [...new Set([hostOf(input.urls.alphaUrl), hostOf(input.urls.rpcUrl), hostOf(input.urls.testnetRpcUrl), hostOf(input.urls.bep322Url), hostOf(input.urls.ipEchoUrl)])].join(", "), reason: "Deliberately sent directly to show what leaks without Kovo.", expected: true },
+    { name: "Without-Kovo comparison runs", destination: [...new Set([hostOf(input.urls.alphaUrl), hostOf(input.urls.rpcUrl), hostOf(input.urls.testnetRpcUrl), hostOf(input.urls.bep322Url), ...echoHosts])].join(", "), reason: "Deliberately sent directly to show what leaks without Kovo.", expected: true },
     { name: "Nym provider lookup (setup only)", destination: "mainnet-node-status-api.nymtech.cc", reason: "The start-nym scripts query Harbourmaster before the Nym client starts. Not agent traffic; not made by Kovo while running.", expected: true },
     ...unexpected.map((r) => ({ name: `UNEXPECTED clearnet request (${r.flow ?? "no flow"}: ${r.purpose})`, destination: r.destinationHost, reason: "A Kovo-mode request left without the proxy. This is a failure.", expected: false })),
   ];

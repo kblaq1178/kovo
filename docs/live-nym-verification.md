@@ -154,4 +154,5 @@ fail-closed behaviour is pending review; it is not implemented.
 
 **Note.** The report's clearnet-exceptions table names `api.ipify.org` for the direct baseline; the
 direct comparison also queried `api6.ipify.org` for IPv6 (it found no direct IPv6 address). Like the
-IPv4 echo, it carries no agent traffic.
+IPv4 echo, it carries no agent traffic. Reports generated after this run list both echo hosts in that
+table; the saved report above is kept unchanged.

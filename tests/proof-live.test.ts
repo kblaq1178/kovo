@@ -146,3 +146,15 @@ describe("addresses in live runs", () => {
     expect(printed).toContain(EXIT4);
   });
 });
+
+describe("clearnet exceptions", () => {
+  it("list the IPv6 echo next to the IPv4 echo when it is configured", () => {
+    const input = liveInput([EXIT4, EXIT4]);
+    input.urls = { ...input.urls, ipEchoUrl: "https://api.ipify.org?format=json", ipEchoV6Url: "https://api6.ipify.org?format=json" };
+    const ex = buildProofReport(input).part1_outboundFlows.clearnetExceptions;
+    expect(ex.find((e) => e.name === "Direct IP baseline")!.destination).toBe("api.ipify.org, api6.ipify.org");
+    expect(ex.find((e) => e.name === "Without-Kovo comparison runs")!.destination).toMatch(/api\.ipify\.org, api6\.ipify\.org$/);
+    delete input.urls.ipEchoV6Url;
+    expect(buildProofReport(input).part1_outboundFlows.clearnetExceptions.find((e) => e.name === "Direct IP baseline")!.destination).toBe("api.ipify.org");
+  });
+});
