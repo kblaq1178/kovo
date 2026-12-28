@@ -53,6 +53,22 @@ Run in PowerShell 7.7 with Node.js 22.24 on Linux:
 | 10 | No private keys; `.env` and `data\` ignored | pass | 18 commits, 62 report and log files scanned: 0 matches. A key planted in an ignored file was found, so the scan works. |
 | 11 | Git identity | pass | Every commit is authored and committed by `AREO kehinde Ebenezer <kblaq1178@users.noreply.github.com>`. No trailers, no remote. |
 
+### A fully live attempt in this environment
+
+After allowing `bsc-testnet.bnbchain.org`, `api.ipify.org` and `api6.ipify.org` in this cloud
+environment, the script was run again with no stand-ins. The hosts answered through the
+environment's HTTPS proxy (the testnet returned chain ID 97). However, Kovo opens its own
+connections, and the container's DNS could not resolve those names. So 5 checks failed: chain
+reads in the demo and the CLI, `kovo identity`, and `npm run proof`.
+
+This is a limit of the container, not of Kovo. Kovo also behaved as designed:
+- **Kovo mode:** every affected request was stopped, never retried directly.
+- **Direct comparison:** only its DNS failures were retried, and each retry was recorded (6 in the
+  preflight).
+- **The proof run:** it stopped at the preflight and wrote nothing.
+
+On Kehinde's PC these hosts resolve normally, as in the saved live Nym run.
+
 ## Findings for review (not changed: UI changes need approval)
 
 1. **The full harness label is hidden on mobile until a demo runs.** On phones, the sidebar showing
