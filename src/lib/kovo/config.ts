@@ -1,4 +1,5 @@
 import path from "node:path";
+import { getAddress } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { KovoConfigError } from "./transport/errors";
 
@@ -40,6 +41,10 @@ export interface KovoConfig {
   swapAmountWei: bigint;
   /** How often to poll for a broadcast transaction's receipt (ms). KOVO_TX_POLL_MS, default 2000. */
   txPollMs: number;
+  /** A deployed KovoX402Settlement on BSC Testnet. Set: x402 payments can settle on chain. */
+  x402SettlementAddress?: `0x${string}`;
+  /** Who receives on-chain x402 payments (the seller). Default: the demo seller's address. */
+  x402Recipient?: `0x${string}`;
 }
 
 export type KovoChain = "bsc-testnet" | "bsc-mainnet";
@@ -58,6 +63,13 @@ export function parseBnb(name: string, v: string): bigint {
 }
 
 const KEY_FORMAT = /^(0x)?[0-9a-fA-F]{64}$/;
+
+function parseAddress(env: EnvMap, key: string): `0x${string}` | undefined {
+  const v = str(env, key);
+  if (v === undefined) return undefined;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(v)) throw new KovoConfigError(`${key} must be a 0x-prefixed 20-byte address, got "${v}"`);
+  return getAddress(v);
+}
 
 function str(env: EnvMap, key: string): string | undefined {
   const v = env[key];
@@ -87,6 +99,7 @@ function parseLatency(v: string | undefined): [number, number] {
 /** Reads Kovo settings from the environment, applying the documented defaults. */
 export function loadConfig(env: EnvMap = process.env): KovoConfig {
   const chain = parseChain(str(env, "KOVO_CHAIN"));
+  const settlement = parseAddress(env, "KOVO_X402_SETTLEMENT_ADDRESS") ?? CONTRACTS.x402Settlement[97] ?? undefined;
   const liveTx = flag(env, "KOVO_LIVE_TX");
   const rawKey = str(env, "BSC_TESTNET_PRIVATE_KEY");
   // Messages never include the key or any part of it.
@@ -125,9 +138,12 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     chain,
     liveTx,
     testnetSponsorConfigured: rawKey !== undefined,
-    testnetTopUpWei: parseBnb("KOVO_TESTNET_TOPUP_BNB", str(env, "KOVO_TESTNET_TOPUP_BNB") ?? "0.002"),
+    // 0.002 tBNB covers the trade; with on-chain x402 settlement the same wallet also pays 0.0001 tBNB.
+    testnetTopUpWei: parseBnb("KOVO_TESTNET_TOPUP_BNB", str(env, "KOVO_TESTNET_TOPUP_BNB") ?? (settlement ? "0.0025" : "0.002")),
     swapAmountWei: parseBnb("KOVO_SWAP_AMOUNT_BNB", str(env, "KOVO_SWAP_AMOUNT_BNB") ?? (chain === "bsc-testnet" ? "0.0005" : "0.001")),
     txPollMs: Math.max(1, Number(str(env, "KOVO_TX_POLL_MS") ?? 2000) || 2000),
+    ...(settlement ? { x402SettlementAddress: settlement } : {}),
+    ...(parseAddress(env, "KOVO_X402_RECIPIENT") ? { x402Recipient: parseAddress(env, "KOVO_X402_RECIPIENT")! } : {}),
   };
 }
 
@@ -178,6 +194,11 @@ export const CONTRACTS = {
   busdTestnet: "0x78867BbEeF44f2326bF8DDd1941a4439382EF2A7",
   pancakeV2Factory: { 97: "0x6725F303b657a9451d8BA641348b6761A6CC7a17" },
   pancakeV2PairWbnbBusdTestnet: "0x85EcDcdd01EbE0BfD0Aba74B81Ca6d7F4A53582b",
+  /**
+   * KovoX402Settlement (contracts/KovoX402Settlement.sol) on BSC Testnet, once deployed with
+   * `kovo deploy-x402 --live-tx`. Until then, set KOVO_X402_SETTLEMENT_ADDRESS.
+   */
+  x402Settlement: { 97: null as `0x${string}` | null },
 } as const;
 
 export const CHAINS = {

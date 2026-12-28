@@ -18,6 +18,7 @@ import { loadOrCreateIdentity } from "../lib/kovo/crypto/identity";
 import { isLoopbackAddress } from "../lib/kovo/scrub";
 import { createSession, publicSession, revealSpendingKey } from "../lib/kovo/session";
 import path from "node:path";
+import { formatEther } from "viem";
 import { ipPrefix, jsonPathsOf, prepareProofReport, redactIps, savePreparedReport, type PreparedReport } from "../lib/kovo/proof-render";
 import { resolveTransportFromConfig, KovoFailClosedError } from "../lib/kovo/transport/index";
 import { createKovoClient } from "../sdk/index";
@@ -73,8 +74,10 @@ Usage: kovo <command> [options]   (or: npm run kovo -- <command> [options])
   register-identity [--live-tx]
                           Register the ERC-8004 identity on BSC Testnet, or show the existing
                           registration (separate from spending runs; dry run without --live-tx)
+  deploy-x402 [--live-tx] Deploy the KovoX402Settlement contract on BSC Testnet from the testnet
+                          sponsor (a gas estimate without --live-tx)
 
-Options: --json (status, stealth, run, identity, register-identity)
+Options: --json (status, stealth, run, identity, register-identity, deploy-x402)
 Settings come from the environment, or a .env file in the current folder (see .env.example).`;
 
 const out = (s = "") => process.stdout.write(s + "\n");
@@ -160,17 +163,22 @@ async function run(a: Args): Promise<number> {
       out(`\nLost-connection test: ${ks.summary}${ks.passed ? "" : "  FAILED"}`);
       if (funding) out(`\nPrivacy Pools funding (Simulated): commitment ${funding.commitment}, proof ${funding.inclusionProof.verified ? "verifies" : "fails"}, no deposit made.`);
       const live = cmp.kovo.outcomes.swap.data?.live;
+      const paid = cmp.kovo.outcomes["paid-data"].data;
+      const settled = !!paid?.settlement && paid.receiptVerified;
       if (live) {
         out("\nBSC Testnet transactions (With Kovo):");
         if (live.topUp) out(`  ${live.topUp.label}: ${live.topUp.explorerUrl}`);
         else if (live.topUpSkipped) out(`  ${live.sponsorLabel}: skipped, ${live.topUpSkipped}`);
         if (live.announce) out(`  ${live.announce.label}: ${live.announce.explorerUrl}`);
+        if (paid?.settlement) out(`  ${paid.settlement.label}: ${paid.settlement.explorerUrl}${paid.receiptVerified ? " (verified by the seller)" : ` (not accepted: ${paid.failure ?? "unknown"})`}`);
+        else if (paid?.failure?.startsWith("on-chain payment failed") || paid?.failure?.startsWith("refused to pay on chain")) out(`  x402 payment: not settled. ${paid.failure}`);
         if (live.swap) out(`  ${live.swap.label}: ${live.swap.explorerUrl} (block ${live.swap.blockNumber}, gas ${live.swap.gasUsed})`);
         else out(`  Swap: not broadcast. ${cmp.kovo.outcomes.swap.data?.failure ?? cmp.kovo.outcomes.swap.error ?? "it did not complete"}`);
         out("  The sponsor's top-up is public and links it to the spending wallet until Privacy Pools.");
+        const pay = settled ? "The With-Kovo payment was settled on BSC Testnet; the Without-Kovo payment is signed but not settled." : "Payments are signed but not settled.";
         out(live.swap
-          ? "\nPayments are signed but not settled. The With-Kovo trade was broadcast on BSC Testnet; the Without-Kovo trade is a signed dry run."
-          : "\nPayments are signed but not settled. The transactions above were mined on BSC Testnet; the swap was not.");
+          ? `\n${pay} The With-Kovo trade was broadcast on BSC Testnet; the Without-Kovo trade is a signed dry run.`
+          : `\n${pay} The transactions above were mined on BSC Testnet; the swap was not.`);
       } else {
         out("\nPayments are signed but not settled. Trades are a signed dry run, not broadcast.");
       }
@@ -315,14 +323,17 @@ async function serveDemo(a: Args): Promise<number> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be 0-65535");
   const { startDemoServer } = await import("../lib/kovo/demo-server");
   const config = loadConfig();
-  const { AlphaSeller } = await import("../lib/kovo/seller");
+  const { AlphaSeller, sellerOnchain } = await import("../lib/kovo/seller");
   const trustProxy = a.flags.has("--trust-proxy") || config.trustProxy;
-  const d = await startDemoServer({ host: "127.0.0.1", port, observations: false, trustProxy, seller: new AlphaSeller({ macKey: config.challengeMacKey, trustProxy }) });
+  const d = await startDemoServer({ host: "127.0.0.1", port, observations: false, trustProxy, seller: new AlphaSeller({ macKey: config.challengeMacKey, trustProxy, ...sellerOnchain(config) }) });
   out(`Demo seller:     ${d.baseUrl}/api/v1/alpha`);
   out(`Trade simulator: ${d.baseUrl}/api/v1/bep322  (dry run, never broadcasts)`);
   out(trustProxy
     ? "Forwarding headers: trusted (configured to run behind a tunnel). The caller IP comes from X-Forwarded-For."
     : "Forwarding headers: not trusted. Add --trust-proxy when this runs behind a tunnel.");
+  out(config.x402SettlementAddress
+    ? `x402 settlement: on-chain on BSC Testnet through ${config.x402SettlementAddress} (signed-only payments are still accepted)`
+    : "x402 settlement: payments are signed but not settled (set KOVO_X402_SETTLEMENT_ADDRESS for on-chain settlement)");
   out("Nothing else is served. Point a temporary tunnel at this address only. Ctrl+C to stop.");
   await waitForStop();
   await d.close();
@@ -344,6 +355,36 @@ async function identity(a: Args): Promise<number> {
       out(r.testnet.registrationNote);
     }
     return r.ok ? 0 : 1;
+  } finally {
+    await client.close();
+  }
+}
+
+async function deployX402Cmd(a: Args): Promise<number> {
+  const client = createKovoClient({ mode: "kovo", ...liveOption(a) });
+  try {
+    const st = await client.status();
+    if (!st.usable) {
+      err(st.detail);
+      err("Not deployed: Kovo stopped every request.");
+      return 1;
+    }
+    const r = await client.deployX402({ live: a.flags.has("--live-tx") ? true : undefined });
+    if (a.flags.has("--json")) json(r);
+    else {
+      out(`Through: ${st.label}`);
+      out(`Deployer (testnet sponsor): ${r.deployer}`);
+      out(`Gas estimate: ${r.gasEstimate} at ${r.gasPriceWei} wei per gas (about ${formatEther(BigInt(r.estimatedCostWei))} tBNB)`);
+      if (r.broadcast) {
+        out(`KovoX402Settlement deployed on BSC Testnet: ${r.contractAddress}`);
+        out(`  Contract: ${r.addressUrl}`);
+        out(`  Deployment: ${r.explorerUrl} (block ${r.blockNumber}, gas ${r.gasUsed})`);
+        out("  The code at that address matches the compiled contract.");
+        out("\nAdd this line to .env, so the seller offers on-chain settlement and live runs pay through it:");
+        out(`KOVO_X402_SETTLEMENT_ADDRESS=${r.contractAddress}`);
+      } else out(r.note);
+    }
+    return 0;
   } finally {
     await client.close();
   }
@@ -397,6 +438,7 @@ export async function main(argv: string[]): Promise<number> {
       case "run":
       case "demo": return await run(a);
       case "register-identity": return await registerIdentityCmd(a);
+      case "deploy-x402": return await deployX402Cmd(a);
       case "proof": return await proof(a);
       case "proxy": return await proxy(a);
       case "identity": return await identity(a);

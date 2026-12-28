@@ -1,11 +1,12 @@
 /**
- * x402 / B402-style paid data with EIP-712 payment authorizations.
- * Payments are signed but not settled: no tokens move.
+ * x402 / B402-style paid data with EIP-712 payment authorizations. By default payments are signed
+ * but not settled: no tokens move. A seller with a KovoX402Settlement contract also offers on-chain
+ * settlement in native tBNB on BSC Testnet, which a live Kovo agent can take.
  */
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, randomBytes, utf8ToBytes } from "@noble/hashes/utils";
-import { getAddress, recoverTypedDataAddress, type Address, type Hex } from "viem";
+import { getAddress, keccak256, recoverTypedDataAddress, stringToBytes, type Address, type Hex } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { CONTRACTS } from "./config";
 
@@ -13,6 +14,25 @@ export const X402_SCHEME = "eip712" as const;
 export const SETTLEMENT_NOTE = "Payments are signed but not settled.";
 
 /** What the seller asks for (HTTP 402). */
+/** Native BNB (tBNB on BSC Testnet), as the token address of an on-chain offer. */
+export const NATIVE_TOKEN = "0x0000000000000000000000000000000000000000" as const;
+/** The on-chain x402 price: 0.0001 tBNB. */
+export const ONCHAIN_PRICE_WEI = 100_000_000_000_000n;
+export const ONCHAIN_SETTLEMENT_NOTE = "Settled on BSC Testnet and mined.";
+
+/**
+ * An optional second way to pay the same challenge: native tBNB on BSC Testnet through the
+ * KovoX402Settlement contract. Same nonce, expiry and resource; its own terms and MAC.
+ */
+export interface OnchainOffer {
+  chainId: 97;
+  token: typeof NATIVE_TOKEN;
+  amount: string;
+  recipient: Address;
+  settlementContract: Address;
+  mac: Hex;
+}
+
 export interface PaymentChallenge {
   scheme: typeof X402_SCHEME;
   recipient: Address;
@@ -25,6 +45,8 @@ export interface PaymentChallenge {
   description: string;
   reason: string;
   mac: Hex; // HMAC-SHA256 over the payment terms
+  /** Present when the seller can verify on-chain settlement on BSC Testnet. */
+  onchain?: OnchainOffer;
 }
 
 /**
@@ -40,6 +62,24 @@ export interface PaymentAuthorization {
   mac: Hex;
 }
 export const AUTHORIZATION_FIELDS = ["scheme", "payer", "signature", "nonce", "expiry", "mac"] as const;
+/** With on-chain settlement, the authorization also names the mined transaction (still nothing else). */
+export const ONCHAIN_AUTHORIZATION_FIELDS = [...AUTHORIZATION_FIELDS, "txHash"] as const;
+
+/** The terms an on-chain offer asks the payer to sign: the offer's price on chain 97, the challenge's nonce, expiry and resource. */
+export function onchainTerms(offer: Pick<OnchainOffer, "recipient" | "amount">, nonce: Hex, expiry: number, resource: string): PaymentTerms {
+  return { recipient: offer.recipient, token: NATIVE_TOKEN, amount: offer.amount, chainId: 97, nonce, expiry, resource };
+}
+
+/** MAC over an on-chain offer: its terms plus the settlement contract. */
+export function onchainMac(key: Uint8Array, t: PaymentTerms, settlementContract: Address): Hex {
+  const canonical = ["onchain", X402_SCHEME, t.recipient.toLowerCase(), t.token.toLowerCase(), t.amount, t.nonce.toLowerCase(), String(t.expiry), String(t.chainId), t.resource, settlementContract.toLowerCase()].join("|");
+  return `0x${bytesToHex(hmac(sha256, key, utf8ToBytes(canonical)))}`;
+}
+
+/** What the contract records as the resource: keccak256 of its path. */
+export function resourceHash(resource: string): Hex {
+  return keccak256(stringToBytes(resource));
+}
 
 export const PAYMENT_TYPES = {
   Payment: [

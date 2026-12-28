@@ -15,7 +15,7 @@ import { runPaidDataFlow, type PaidDataResult } from "./paid-data";
 import { readChainSnapshot, quotePancakeV2, rpcCall, RpcError, CAKE_MAINNET, type ChainSnapshot, type PancakeQuote, type RpcContext } from "./rpc";
 import { isLoopbackAddress } from "./scrub";
 import { createSession, publicSession, type KovoMode, type KovoSession } from "./session";
-import { runSwapDryRun, type LiveTxOptions, type SwapParams, type SwapResult } from "./swap";
+import { fundAndAnnounce, runSwapDryRun, type LiveSetupRecords, type LiveTxOptions, type SwapParams, type SwapResult } from "./swap";
 import {
   KovoConfigError,
   KovoFailClosedError,
@@ -59,6 +59,23 @@ export interface FlowContext {
   swapParams?: SwapParams;
   /** Broadcast the trade for real on BSC Testnet (Kovo mode only; never in the lost-connection test). */
   live?: FlowLiveTx;
+  /** A KovoX402Settlement on BSC Testnet: with `live`, Flow 1 settles its payment on chain. */
+  x402Settlement?: Address;
+  /** The session's one top-up and announcement, shared by Flow 1 and Flow 3 (set on first use). */
+  liveSetup?: Promise<LiveSetupRecords>;
+}
+
+/** Live With-Kovo runs on BSC Testnet only. */
+function liveFor(c: FlowContext): FlowLiveTx | undefined {
+  return c.live && c.urls.tradeChain === "bsc-testnet" && c.session.mode === "kovo" ? c.live : undefined;
+}
+
+/** Tops up and announces the session's spending wallet once, through the transport; reused by every live flow. */
+export function ensureLiveSetup(c: FlowContext, flow: FlowName): Promise<LiveSetupRecords> {
+  const live = liveFor(c);
+  if (!live) return Promise.reject(new KovoConfigError("Live transactions run only for the With-Kovo flows on BSC Testnet"));
+  c.liveSetup ??= fundAndAnnounce(rpcCtx(c, flow), c.urls.testnetRpcUrl, c.session.spendingAddress, { ...live, announcement: c.session.announcement });
+  return c.liveSetup;
 }
 
 /** A remote Nym exit cannot reach this machine's loopback address. */
@@ -78,7 +95,11 @@ function rpcCtx(c: FlowContext, flow: FlowName): RpcContext {
 
 export async function paidDataFlow(c: FlowContext): Promise<PaidDataResult> {
   assertReachableByExit(c.transport, c.urls.alphaUrl);
-  return runPaidDataFlow({ transport: c.transport, session: c.session }, { alphaUrl: c.urls.alphaUrl });
+  const live = liveFor(c);
+  const onchain = live && c.x402Settlement
+    ? { rpc: rpcCtx(c, "paid-data"), rpcUrl: c.urls.testnetRpcUrl, settlementContract: c.x402Settlement, ensureFunded: () => ensureLiveSetup(c, "paid-data"), ...(live.tx ? { tx: live.tx } : {}) }
+    : undefined;
+  return runPaidDataFlow({ transport: c.transport, session: c.session }, { alphaUrl: c.urls.alphaUrl, ...(onchain ? { onchain } : {}) });
 }
 
 export async function rpcFlow(c: FlowContext): Promise<RpcFlowResult> {
@@ -103,7 +124,7 @@ export async function swapFlow(c: FlowContext): Promise<SwapResult> {
     account: c.session.spendingAccount,
     params: c.swapParams,
     chainId: testnet ? 97 : 56,
-    ...(live ? { live: { ...live, announcement: c.session.announcement } } : {}),
+    ...(live ? { live: { ...live, announcement: c.session.announcement, setup: () => ensureLiveSetup(c, "swap") } } : {}),
   });
 }
 
@@ -236,6 +257,10 @@ export function compareRuns(direct: FlowRun, kovo: FlowRun): ComparisonRow[] {
     { detail: "Route", withoutKovo: direct.transport.label, withKovo: kovo.transport.label },
     { detail: "Wallet used to pay", withoutKovo: show(dPaid?.receipt?.payer), withKovo: show(kPaid?.receipt?.payer) },
     { detail: "Wallet used to sign the trade", withoutKovo: show(dSwap?.signedTx.recoveredSigner), withKovo: show(kSwap?.signedTx.recoveredSigner) },
+    // Only when the With-Kovo payment settled on chain, so dry runs keep the same rows.
+    ...(kovo.outcomes["paid-data"].data?.settlement && kovo.outcomes["paid-data"].data.receiptVerified
+      ? [{ detail: "Payment", withoutKovo: direct.outcomes["paid-data"].data?.settlement ? `settled: ${direct.outcomes["paid-data"].data.settlement.txHash}` : "signed but not settled", withKovo: `settled on BSC Testnet: ${kovo.outcomes["paid-data"].data.settlement.txHash}` }]
+      : []),
     // Only when the With-Kovo trade was broadcast, so dry runs keep the same rows.
     ...(kSwap?.broadcast ? [{ detail: "Trade", withoutKovo: dSwap?.broadcast ? `broadcast: ${dSwap.txHash}` : "signed dry run, not broadcast", withKovo: `broadcast on BSC Testnet: ${kSwap.txHash}` }] : []),
     { detail: "Public identity pays and signs", withoutKovo: direct.session.identityIsSpender ? "yes" : "no", withKovo: kovo.session.identityIsSpender ? "yes" : "no" },
@@ -267,6 +292,8 @@ export async function runComparison(opts: {
   onSession?: (s: KovoSession) => void;
   /** Broadcast the With-Kovo trade on BSC Testnet. The Without-Kovo trade stays a signed dry run. */
   live?: FlowLiveTx;
+  /** With `live`: settle the With-Kovo x402 payment on chain through this KovoX402Settlement. */
+  x402Settlement?: Address;
 }) {
   const directSession = createSession({ mode: "direct", identity: opts.identity });
   const kovoSession = createSession({ mode: "kovo", identity: opts.identity, sessionLabel: opts.sessionLabel });
@@ -284,6 +311,7 @@ export async function runComparison(opts: {
     urls: opts.urls,
     swapParams: opts.swapParams,
     ...(opts.live ? { live: opts.live } : {}),
+    ...(opts.x402Settlement ? { x402Settlement: opts.x402Settlement } : {}),
   });
   return { direct: directRun, kovo: kovoRun, changes: compareRuns(directRun, kovoRun) };
 }

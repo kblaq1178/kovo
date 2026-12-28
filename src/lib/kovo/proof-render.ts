@@ -102,7 +102,7 @@ export function renderProofMarkdown(r: ProofReport): string {
     ["resource_url", ev.paidData.direct?.resourceUrl ?? "not sent", ev.paidData.kovo?.resourceUrl ?? "not sent"],
     ["description", ev.paidData.direct?.description ?? "not sent", ev.paidData.kovo?.description ?? "not sent"],
     ["reason", ev.paidData.direct?.reason ?? "not sent", ev.paidData.kovo?.reason ?? "not sent"],
-    ["Settlement", "Payments are signed but not settled.", "Payments are signed but not settled."],
+    ["Settlement", settlementText(ev.paidData.direct), settlementText(ev.paidData.kovo)],
     ["Forwarding headers trusted by the seller", trustText(ev.paidData.direct?.forwardedHeaders), trustText(ev.paidData.kovo?.forwardedHeaders)],
   ]));
   out.push("");
@@ -288,6 +288,12 @@ export function savePreparedReport(p: PreparedReport, dir = p.dir) {
 }
 
 /** Prepares, checks and writes. Throws (writing nothing) if any unexpected address is left. */
+function settlementText(e: { settlement: string; settlementExplorerUrl?: string } | null | undefined): string {
+  if (!e) return "n/a";
+  if (e.settlement.startsWith("settled")) return `Settled on BSC Testnet and mined: ${e.settlementExplorerUrl ?? "?"}`;
+  return "Payments are signed but not settled.";
+}
+
 function broadcastText(e: { broadcast: boolean; chainId?: number; explorerUrl?: string | null } | null | undefined): string {
   if (!e) return "n/a";
   if (!e.broadcast) return "no: signed dry run, not broadcast";

@@ -12,7 +12,8 @@
     "kovo": "node bin/kovo.mjs",
     "proxy": "node bin/kovo.mjs proxy",
     "example": "tsx examples/sdk-agent.ts",
-    "example:proxy": "tsx examples/proxy-agent.ts"
+    "example:proxy": "tsx examples/proxy-agent.ts",
+    "contracts": "tsx scripts/compile-contracts.ts"
   },
   "license": "MIT",
   "repository": {
@@ -32,9 +33,12 @@
     "viem": "^2.58.15"
   },
   "devDependencies": {
+    "@ethereumjs/evm": "10.2.0",
+    "@ethereumjs/util": "10.2.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "solc": "0.8.39",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
@@ -46,5 +50,8 @@
   },
   "bin": {
     "kovo": "bin/kovo.mjs"
+  },
+  "overrides": {
+    "tmp": "^0.2.7"
   }
 }

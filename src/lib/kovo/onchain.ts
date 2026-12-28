@@ -280,3 +280,146 @@ export async function registerIdentity(
   if (agentId === null) throw new TxFailedError(`register ${record.txHash} was mined but emitted no Registered event for ${owner}`, record.txHash);
   return { ...base, simulated, gasTopUp, registration: record, alreadyRegistered: false, agentId, agentURI, broadcast: true, note: "Registered on BSC Testnet." };
 }
+
+// ---------------------------------------------------------------------------------------------
+// x402 settlement on chain 97 (KovoX402Settlement)
+// ---------------------------------------------------------------------------------------------
+
+export interface SettlementDeployment {
+  chainId: 97;
+  deployer: Address;
+  broadcast: boolean;
+  /** Dry run: the estimated gas and cost. */
+  gasEstimate: string;
+  gasPriceWei: string;
+  estimatedCostWei: string;
+  contractAddress: Address | null;
+  txHash: Hex | null;
+  blockNumber: number | null;
+  gasUsed: string | null;
+  explorerUrl: string | null;
+  addressUrl: string | null;
+  /** The code at the new address equals the compiled runtime bytecode. */
+  runtimeMatches: boolean | null;
+  note: string;
+}
+
+export function explorerAddressUrl(address: Address): string {
+  return `${CHAINS["bsc-testnet"].explorer}/address/${address}`;
+}
+
+/**
+ * Deploys KovoX402Settlement on chain 97 from `deployer` (the testnet sponsor), through ctx.transport.
+ * Without `live`, only estimates: nothing is sent.
+ */
+export async function deploySettlement(
+  ctx: RpcContext,
+  rpcUrl: string,
+  deployer: PrivateKeyAccount,
+  opts: { live: boolean; tx?: Parameters<typeof sendRawAndWait>[3] },
+): Promise<SettlementDeployment> {
+  const { X402_SETTLEMENT_BYTECODE, X402_SETTLEMENT_RUNTIME_BYTECODE } = await import("./contracts/x402-settlement");
+  const chainId = BigInt(await rpcCall<Hex>(ctx, rpcUrl, "eth_chainId"));
+  if (chainId !== 97n) throw new TxFailedError(`KovoX402Settlement deploys to BSC Testnet (chain 97); the RPC reported chain ${chainId}`);
+  const gasPrice = BigInt(await rpcCall<Hex>(ctx, rpcUrl, "eth_gasPrice"));
+  const estimate = BigInt(await rpcCall<Hex>(ctx, rpcUrl, "eth_estimateGas", [{ from: deployer.address, data: X402_SETTLEMENT_BYTECODE }]));
+  const gas = (estimate * 12n) / 10n;
+  const base: SettlementDeployment = {
+    chainId: 97,
+    deployer: deployer.address,
+    broadcast: false,
+    gasEstimate: estimate.toString(),
+    gasPriceWei: gasPrice.toString(),
+    estimatedCostWei: (gas * gasPrice).toString(),
+    contractAddress: null,
+    txHash: null,
+    blockNumber: null,
+    gasUsed: null,
+    explorerUrl: null,
+    addressUrl: null,
+    runtimeMatches: null,
+    note: "Dry run: nothing was sent. Add --live-tx to deploy on BSC Testnet.",
+  };
+  if (!opts.live) return base;
+  const nonce = Number(BigInt(await rpcCall<Hex>(ctx, rpcUrl, "eth_getTransactionCount", [deployer.address, "pending"])));
+  const raw = await deployer.signTransaction({ type: "legacy", chainId: TESTNET_CHAIN_ID, nonce, gasPrice, gas, data: X402_SETTLEMENT_BYTECODE });
+  const { txHash, receipt } = await sendRawAndWait(ctx, rpcUrl, raw, opts.tx);
+  const created = (receipt as Receipt & { contractAddress?: Address | null }).contractAddress;
+  if (!created) throw new TxFailedError(`Deployment ${txHash} was mined but reported no contract address`, txHash);
+  const contractAddress = getAddress(created);
+  const code = await rpcCall<Hex>(ctx, rpcUrl, "eth_getCode", [contractAddress, "latest"]);
+  const runtimeMatches = code.toLowerCase() === X402_SETTLEMENT_RUNTIME_BYTECODE.toLowerCase();
+  if (!runtimeMatches) throw new TxFailedError(`The code at ${contractAddress} does not match KovoX402Settlement`, txHash);
+  return {
+    ...base,
+    broadcast: true,
+    contractAddress,
+    txHash,
+    blockNumber: Number(BigInt(receipt.blockNumber)),
+    gasUsed: BigInt(receipt.gasUsed).toString(),
+    explorerUrl: explorerTxUrl(TESTNET_CHAIN_ID, txHash),
+    addressUrl: explorerAddressUrl(contractAddress),
+    runtimeMatches,
+    note: "Deployed on BSC Testnet.",
+  };
+}
+
+export const SETTLEMENT_EVENT_ABI = parseAbi([
+  "function pay(address recipient, bytes32 nonce, uint256 expiry, bytes32 resourceHash) payable",
+  "event PaymentSettled(address indexed payer, address indexed recipient, uint256 amount, bytes32 indexed nonce, bytes32 resourceHash)",
+]);
+
+export function payCalldata(recipient: Address, nonce: Hex, expiry: number, resourceHashHex: Hex): Hex {
+  return encodeFunctionData({ abi: SETTLEMENT_EVENT_ABI, functionName: "pay", args: [getAddress(recipient), nonce, BigInt(expiry), resourceHashHex] });
+}
+
+/** Pays an x402 challenge on chain 97 from the spending wallet and waits for the mined receipt. */
+export async function payOnChain(
+  ctx: RpcContext,
+  rpcUrl: string,
+  payer: PrivateKeyAccount,
+  p: { settlementContract: Address; recipient: Address; amountWei: bigint; nonce: Hex; expiry: number; resourceHash: Hex },
+  opts?: Parameters<typeof sendRawAndWait>[3],
+): Promise<TxRecord> {
+  return (
+    await signAndSend(ctx, rpcUrl, payer, { to: p.settlementContract, value: p.amountWei, data: payCalldata(p.recipient, p.nonce, p.expiry, p.resourceHash), label: "x402 payment (KovoX402Settlement.pay)" }, opts)
+  ).record;
+}
+
+export interface ExpectedSettlement {
+  settlementContract: Address;
+  payer: Address;
+  recipient: Address;
+  amountWei: bigint;
+  nonce: Hex;
+  resourceHash: Hex;
+}
+
+/**
+ * Checks a transaction receipt against the payment the seller expects: mined successfully, sent to
+ * the settlement contract, and a PaymentSettled log from it with exactly this payer, recipient,
+ * amount, nonce and resource hash. Returns null when it matches, else the reason.
+ */
+export function checkSettlementReceipt(receipt: (Receipt & { to?: Address | null }) | null, e: ExpectedSettlement): string | null {
+  if (!receipt) return "tx-not-found";
+  if (receipt.status !== "0x1") return "tx-reverted";
+  if (!receipt.to || getAddress(receipt.to) !== getAddress(e.settlementContract)) return "tx-wrong-contract";
+  for (const l of receipt.logs) {
+    if (getAddress(l.address) !== getAddress(e.settlementContract)) continue;
+    try {
+      const ev = decodeEventLog({ abi: SETTLEMENT_EVENT_ABI, data: l.data, topics: l.topics as [Hex, ...Hex[]] });
+      if (ev.eventName !== "PaymentSettled") continue;
+      const a = ev.args;
+      if (
+        getAddress(a.payer) === getAddress(e.payer) &&
+        getAddress(a.recipient) === getAddress(e.recipient) &&
+        a.amount === e.amountWei &&
+        a.nonce.toLowerCase() === e.nonce.toLowerCase() &&
+        a.resourceHash.toLowerCase() === e.resourceHash.toLowerCase()
+      ) return null;
+    } catch {
+      /* another event */
+    }
+  }
+  return "settlement-mismatch";
+}

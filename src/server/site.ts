@@ -6,7 +6,7 @@
 import { loadConfig, loadTestnetSponsor, type KovoConfig } from "../lib/kovo/config";
 import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity";
 import { Bep322Simulator } from "../lib/kovo/bep322";
-import { AlphaSeller } from "../lib/kovo/seller";
+import { AlphaSeller , sellerOnchain } from "../lib/kovo/seller";
 import { killSwitchFlows, runComparison, runThreeFlows, type ComparisonRow, type FlowLiveTx, type FlowRun, type FlowUrls } from "../lib/kovo/flows";
 import { runProofHarness, type ProofReport } from "../lib/kovo/proof";
 import { renderProofMarkdown, reportToJson } from "../lib/kovo/proof-render";
@@ -46,7 +46,7 @@ export class SiteError extends Error {
 export const config = (): KovoConfig => loadConfig();
 
 export function seller(): AlphaSeller {
-  return (state.seller ??= new AlphaSeller({ macKey: config().challengeMacKey, trustProxy: config().trustProxy }));
+  return (state.seller ??= new AlphaSeller({ macKey: config().challengeMacKey, trustProxy: config().trustProxy, ...sellerOnchain(config()) }));
 }
 export function simulator(): Bep322Simulator {
   return (state.simulator ??= new Bep322Simulator({ trustProxy: config().trustProxy }));
@@ -126,6 +126,8 @@ export interface SideView {
   blockNumber: number | null;
   /** The trade: a signed dry run, or broadcast on BSC Testnet with its mined transactions. */
   trade?: { broadcast: boolean; chainId: number; note: string; txs: { label: string; txHash: string; explorerUrl: string }[] } | null;
+  /** The x402 payment: signed only, or settled on BSC Testnet with its mined transaction. */
+  payment?: { settled: boolean; note: string; txHash: string | null; explorerUrl: string | null } | null;
 }
 
 export interface DemoSnapshot {
@@ -168,8 +170,16 @@ function side(run: FlowRun): SideView {
     trade: (() => {
       const d = run.outcomes.swap.data;
       if (!d) return null;
-      const txs = d.live ? [d.live.topUp, d.live.announce, d.live.swap].filter((t): t is NonNullable<typeof t> => !!t).map((t) => ({ label: t.label, txHash: t.txHash, explorerUrl: t.explorerUrl })) : [];
+      // In the order they were mined: top-up, announce, the x402 payment (when settled), the swap.
+      const settlement = run.outcomes["paid-data"].data?.settlement ?? null;
+      const txs = d.live ? [d.live.topUp, d.live.announce, settlement, d.live.swap].filter((t): t is NonNullable<typeof t> => !!t).map((t) => ({ label: t.label, txHash: t.txHash, explorerUrl: t.explorerUrl })) : [];
       return { broadcast: d.broadcast, chainId: d.chainId, note: d.note, txs };
+    })(),
+    payment: (() => {
+      const p = run.outcomes["paid-data"].data;
+      if (!p) return null;
+      const settled = !!p.settlement && p.receiptVerified;
+      return { settled, note: settled ? "Settled on BSC Testnet and mined." : "Payments are signed but not settled.", txHash: p.settlement?.txHash ?? null, explorerUrl: p.settlement?.explorerUrl ?? null };
     })(),
   };
 }
@@ -208,6 +218,7 @@ async function freshRun(origin: string, opts: { live?: boolean } = {}): Promise<
     },
     swapParams: { amountInWei: config().swapAmountWei },
     ...(decision.live ? { live: decision.live } : {}),
+    ...(decision.live && config().x402SettlementAddress ? { x402Settlement: config().x402SettlementAddress } : {}),
   });
   return {
     ranAt: new Date().toISOString(),

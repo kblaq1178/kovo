@@ -16,10 +16,18 @@ import {
   encodeHeaderJson,
   randomNonce,
   recoverPayer,
+  NATIVE_TOKEN,
+  ONCHAIN_PRICE_WEI,
+  ONCHAIN_SETTLEMENT_NOTE,
+  onchainMac,
+  onchainTerms,
+  resourceHash,
+  type OnchainOffer,
   type PaymentAuthorization,
   type PaymentChallenge,
   type PaymentTerms,
 } from "./x402";
+import { checkSettlementReceipt, explorerTxUrl } from "./onchain";
 
 export interface SimpleRequest {
   method: string;
@@ -79,7 +87,7 @@ export interface SellerObservation {
 
 export interface PaymentReceipt {
   receiptId: string;
-  settlement: "signed-authorization";
+  settlement: "signed-authorization" | "onchain-bsc-testnet";
   verified: true;
   payer: Address;
   recipient: Address;
@@ -89,7 +97,25 @@ export interface PaymentReceipt {
   nonce: Hex;
   resource: string;
   issuedAt: string;
-  note: typeof SETTLEMENT_NOTE;
+  note: typeof SETTLEMENT_NOTE | typeof ONCHAIN_SETTLEMENT_NOTE;
+  /** On-chain settlement only: the mined KovoX402Settlement.pay transaction. */
+  txHash?: Hex;
+  blockNumber?: number;
+  explorerUrl?: string;
+}
+
+/** On-chain x402 settlement on BSC Testnet: what the seller offers and how it checks payments. */
+export interface SellerOnchainOptions {
+  settlementContract: Address;
+  /** BSC Testnet JSON-RPC the seller uses to read receipts (its own connection, not the agent's). */
+  rpcUrl: string;
+  /** Who receives on-chain payments. Default: the seller's recipient. */
+  recipient?: Address;
+  /** Default ONCHAIN_PRICE_WEI (0.0001 tBNB). */
+  priceWei?: bigint;
+  /** How often to look for the receipt before giving up (the payer waits for it, so 1 is usually enough). */
+  receiptAttempts?: number;
+  receiptDelayMs?: number;
 }
 
 export interface SellerOptions {
@@ -99,6 +125,8 @@ export interface SellerOptions {
   now?: () => number; // ms
   /** Trust X-Forwarded-For (only when running behind a tunnel or hosting proxy). Default false. */
   trustProxy?: boolean;
+  /** Also offer, and verify, on-chain settlement on BSC Testnet. */
+  onchain?: SellerOnchainOptions;
 }
 
 function lower(headers: Record<string, string>): Record<string, string> {
@@ -129,6 +157,13 @@ export function demoSellerAddress(): Address {
   return getAddress(`0x${Buffer.from(keccak_256(utf8ToBytes("kovo/demo-seller/v1")).slice(-20)).toString("hex")}`);
 }
 
+/** The seller's on-chain settlement option from config: on when KOVO_X402_SETTLEMENT_ADDRESS is set. */
+export function sellerOnchain(c: { x402SettlementAddress?: Address; x402Recipient?: Address; bscTestnetRpcUrl: string }): { onchain?: SellerOnchainOptions } {
+  return c.x402SettlementAddress
+    ? { onchain: { settlementContract: c.x402SettlementAddress, rpcUrl: c.bscTestnetRpcUrl, ...(c.x402Recipient ? { recipient: c.x402Recipient } : {}) } }
+    : {};
+}
+
 export class AlphaSeller {
   readonly recipient: Address;
   readonly trustProxy: boolean;
@@ -138,6 +173,8 @@ export class AlphaSeller {
   private issued = new Map<string, { challenge: PaymentChallenge; obs: SellerObservation }>();
   private used = new Set<string>();
   readonly observations: SellerObservation[] = [];
+  readonly onchain: (Required<Pick<SellerOnchainOptions, "settlementContract" | "rpcUrl" | "recipient" | "priceWei">> & SellerOnchainOptions) | null;
+  private chainChecked = false;
 
   constructor(opts: SellerOptions = {}) {
     this.recipient = opts.recipient ?? demoSellerAddress();
@@ -146,6 +183,41 @@ export class AlphaSeller {
       opts.macKey === undefined ? randomBytes(32) : typeof opts.macKey === "string" ? utf8ToBytes(opts.macKey) : opts.macKey;
     this.ttl = opts.ttlSeconds ?? 120;
     this.now = opts.now ?? (() => Date.now());
+    this.onchain = opts.onchain
+      ? { ...opts.onchain, settlementContract: getAddress(opts.onchain.settlementContract), recipient: getAddress(opts.onchain.recipient ?? this.recipient), priceWei: opts.onchain.priceWei ?? ONCHAIN_PRICE_WEI }
+      : null;
+  }
+
+  private onchainOffer(nonce: Hex, expiry: number, resource: string): OnchainOffer | undefined {
+    if (!this.onchain) return undefined;
+    const t = onchainTerms({ recipient: this.onchain.recipient, amount: this.onchain.priceWei.toString() }, nonce, expiry, resource);
+    return { chainId: 97, token: NATIVE_TOKEN, amount: t.amount, recipient: t.recipient, settlementContract: this.onchain.settlementContract, mac: onchainMac(this.macKey, t, this.onchain.settlementContract) };
+  }
+
+  /** The seller's own read of a receipt on BSC Testnet (with a few retries for a lagging node). */
+  private async readReceipt(txHash: Hex): Promise<{ receipt: Parameters<typeof checkSettlementReceipt>[0]; error: string | null }> {
+    const o = this.onchain!;
+    const call = async (method: string, params: unknown[]) => {
+      const r = await fetch(o.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      const j = (await r.json()) as { result?: unknown; error?: { message: string } };
+      if (j.error) throw new Error(j.error.message);
+      return j.result;
+    };
+    try {
+      if (!this.chainChecked) {
+        if (BigInt(String(await call("eth_chainId", []))) !== 97n) return { receipt: null, error: "settlement-rpc-not-bsc-testnet" };
+        this.chainChecked = true;
+      }
+      const attempts = Math.max(1, o.receiptAttempts ?? 5);
+      for (let i = 0; i < attempts; i++) {
+        const receipt = (await call("eth_getTransactionReceipt", [txHash])) as Parameters<typeof checkSettlementReceipt>[0];
+        if (receipt) return { receipt, error: null };
+        if (i < attempts - 1) await new Promise((r) => setTimeout(r, o.receiptDelayMs ?? 1500));
+      }
+      return { receipt: null, error: null };
+    } catch {
+      return { receipt: null, error: "settlement-rpc-unavailable" };
+    }
   }
 
   private terms(nonce: Hex, expiry: number, resource: string): PaymentTerms {
@@ -156,7 +228,8 @@ export class AlphaSeller {
     const nonce = randomNonce();
     const expiry = Math.floor(this.now() / 1000) + this.ttl;
     const t = this.terms(nonce, expiry, resource);
-    return { scheme: X402_SCHEME, ...t, description: ALPHA_DESCRIPTION, reason: ALPHA_REASON, mac: challengeMac(this.macKey, t) };
+    const onchain = this.onchainOffer(nonce, expiry, resource);
+    return { scheme: X402_SCHEME, ...t, description: ALPHA_DESCRIPTION, reason: ALPHA_REASON, mac: challengeMac(this.macKey, t), ...(onchain ? { onchain } : {}) };
   }
 
   private observe(req: SimpleRequest, prior?: SellerObservation): SellerObservation {
@@ -259,9 +332,13 @@ export class AlphaSeller {
       return this.json(402, { error: code, observationId: obs.id });
     };
 
+    // On-chain settlement: the authorization names a mined KovoX402Settlement.pay transaction.
+    const txHash = typeof auth.txHash === "string" ? (auth.txHash as string) : null;
+    if (txHash !== null && (!this.onchain || !/^0x[0-9a-fA-F]{64}$/.test(txHash))) return fail(this.onchain ? "malformed-authorization" : "onchain-not-offered");
+
     // Only a challenge this seller issued: stored, or reconstructed from policy and checked by MAC.
-    const terms = this.terms(auth.nonce, auth.expiry, resource);
-    const expectedMac = challengeMac(this.macKey, terms);
+    const terms = txHash ? onchainTerms({ recipient: this.onchain!.recipient, amount: this.onchain!.priceWei.toString() }, auth.nonce, auth.expiry, resource) : this.terms(auth.nonce, auth.expiry, resource);
+    const expectedMac = txHash ? onchainMac(this.macKey, terms, this.onchain!.settlementContract) : challengeMac(this.macKey, terms);
     if (auth.mac.toLowerCase() !== expectedMac.toLowerCase()) return fail(stored ? "tampered-terms" : "unknown-challenge");
     if (stored && (stored.challenge.expiry !== auth.expiry || stored.challenge.resource !== resource)) return fail("tampered-terms");
     if (auth.expiry * 1000 <= this.now()) return fail("expired");
@@ -275,12 +352,29 @@ export class AlphaSeller {
     }
     if (recovered !== getAddress(auth.payer)) return fail("wrong-signer");
 
+    // On chain: the mined transaction must have paid exactly this challenge, from this payer.
+    let settled: { blockNumber: number } | null = null;
+    if (txHash) {
+      const { receipt, error } = await this.readReceipt(txHash as Hex);
+      if (error) return fail(error);
+      const problem = checkSettlementReceipt(receipt, {
+        settlementContract: this.onchain!.settlementContract,
+        payer: recovered,
+        recipient: this.onchain!.recipient,
+        amountWei: this.onchain!.priceWei,
+        nonce: auth.nonce,
+        resourceHash: resourceHash(resource),
+      });
+      if (problem) return fail(problem);
+      settled = { blockNumber: Number(BigInt(receipt!.blockNumber)) };
+    }
+
     this.used.add(auth.nonce.toLowerCase());
     this.issued.delete(auth.nonce);
     const obs = this.record({ ...obsBase(this.observe(req, prior)), receiptVerified: true });
     const receipt: PaymentReceipt = {
       receiptId: `rcpt_${Buffer.from(randomBytes(8)).toString("hex")}`,
-      settlement: "signed-authorization",
+      settlement: settled ? "onchain-bsc-testnet" : "signed-authorization",
       verified: true,
       payer: recovered,
       recipient: terms.recipient,
@@ -290,7 +384,8 @@ export class AlphaSeller {
       nonce: auth.nonce,
       resource,
       issuedAt: new Date(this.now()).toISOString(),
-      note: SETTLEMENT_NOTE,
+      note: settled ? ONCHAIN_SETTLEMENT_NOTE : SETTLEMENT_NOTE,
+      ...(settled ? { txHash: txHash as Hex, blockNumber: settled.blockNumber, explorerUrl: explorerTxUrl(97, txHash as Hex) } : {}),
     };
     return this.json(200, { signal: demoSignal(this.now()), receipt, observed: obs, observationId: obs.id });
   }

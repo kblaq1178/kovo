@@ -14,6 +14,8 @@ import {
   type Hex,
   type TransactionSerialized,
 } from "viem";
+import { createEVM } from "@ethereumjs/evm";
+import { Address as EvmAddress, bytesToHex as evmBytesToHex, createAccount, hexToBytes } from "@ethereumjs/util";
 import { PANCAKE_V2_ROUTER_ABI } from "../../src/lib/kovo/rpc";
 import { ERC5564_ANNOUNCER_ABI, ERC8004_IDENTITY_ABI } from "../../src/lib/kovo/onchain";
 import { CONTRACTS } from "../../src/lib/kovo/config";
@@ -52,6 +54,11 @@ export async function startMockBsc(): Promise<MockBsc> {
   const agents = new Map<string, bigint[]>();
   let nextAgentId = MOCK_AGENT_ID;
   let block = 0x3b9aca0;
+  // Contracts deployed on the mock chain run their real bytecode in an in-process EVM.
+  let evmP: ReturnType<typeof createEVM> | null = null;
+  const evm = () => (evmP ??= createEVM());
+  const contracts = new Set<string>();
+  const evmBlock = () => ({ header: { timestamp: BigInt(Math.floor(Date.now() / 1000)), number: BigInt(block), coinbase: new EvmAddress(new Uint8Array(20)), gasLimit: 30_000_000n, baseFeePerGas: 0n, difficulty: 0n, prevRandao: new Uint8Array(32), getBlobGasPrice: () => 0n } });
   const bal = (a: string) => mock.balances.get(a.toLowerCase()) ?? 0n;
   const hex = (n: bigint | number) => `0x${n.toString(16)}`;
   const server = http.createServer(async (req, res) => {
@@ -79,6 +86,34 @@ export async function startMockBsc(): Promise<MockBsc> {
         if (bal(from) < value + fee) return err(-32000, `insufficient funds for gas * price + value: balance ${bal(from)}, tx cost ${value + fee}`);
         const hash = keccak256(raw);
         const to = tx.to ? getAddress(tx.to) : null;
+        if (!to || contracts.has(to.toLowerCase())) {
+          // A deployment, or a call to a deployed contract: run the real bytecode.
+          const vm = await evm();
+          const caller = new EvmAddress(hexToBytes(from));
+          const nonce = nonces.get(from.toLowerCase()) ?? 0;
+          await vm.stateManager.putAccount(caller, createAccount({ nonce: BigInt(nonce), balance: bal(from) }));
+          const r = await vm.runCall({ caller, ...(to ? { to: new EvmAddress(hexToBytes(to)) } : {}), data: hexToBytes((tx.data ?? "0x") as Hex), value, gasLimit: tx.gas ?? 1_000_000n, block: evmBlock() as never });
+          const ok1 = !r.execResult.exceptionError;
+          const used = r.execResult.executionGasUsed + 21_000n;
+          const fee1 = used * (tx.gasPrice ?? 0n);
+          const logs1 = ok1 ? (r.execResult.logs ?? []).map(([a, t, d]) => ({ address: getAddress(evmBytesToHex(a)), topics: t.map((x) => evmBytesToHex(x)) as Hex[], data: evmBytesToHex(d) as Hex })) : [];
+          mock.balances.set(from.toLowerCase(), bal(from) - fee1 - (ok1 ? value : 0n));
+          // The contract forwards the value: credit the PaymentSettled recipient.
+          for (const l of logs1) {
+            if (l.topics.length === 4) {
+              const recipient = getAddress(`0x${l.topics[2]!.slice(26)}`);
+              const amount = BigInt(`0x${l.data.slice(2, 66)}`);
+              mock.balances.set(recipient.toLowerCase(), bal(recipient) + amount);
+            }
+          }
+          const created = !to && ok1 && r.createdAddress ? getAddress(r.createdAddress.toString()) : null;
+          if (created) contracts.add(created.toLowerCase());
+          nonces.set(from.toLowerCase(), nonce + 1);
+          block += 1;
+          receipts.set(hash, { polled: false, receipt: { transactionHash: hash, status: ok1 ? "0x1" : "0x0", blockNumber: hex(block), gasUsed: hex(used), to, contractAddress: created, logs: logs1 } });
+          mock.mined.push({ chain, raw, hash, from, to: to ?? created, value, data: (tx.data ?? "0x") as Hex, chainId: tx.chainId, status: ok1 ? "0x1" : "0x0" });
+          return ok(hash);
+        }
         const reverted = !!mock.revertTo && to === getAddress(mock.revertTo);
         mock.balances.set(from.toLowerCase(), bal(from) - fee - (reverted ? 0n : value));
         if (to && !reverted) mock.balances.set(to.toLowerCase(), bal(to) + value);
@@ -103,7 +138,7 @@ export async function startMockBsc(): Promise<MockBsc> {
           });
         }
         block += 1;
-        receipts.set(hash, { polled: false, receipt: { transactionHash: hash, status: reverted ? "0x0" : "0x1", blockNumber: hex(block), gasUsed: hex(gasUsed), logs } });
+        receipts.set(hash, { polled: false, receipt: { transactionHash: hash, status: reverted ? "0x0" : "0x1", blockNumber: hex(block), gasUsed: hex(gasUsed), to, contractAddress: null, logs } });
         mock.mined.push({ chain, raw, hash, from, to, value, data: (tx.data ?? "0x") as Hex, chainId: tx.chainId, status: reverted ? "0x0" : "0x1" });
         return ok(hash);
       }
@@ -115,7 +150,11 @@ export async function startMockBsc(): Promise<MockBsc> {
         return ok(r.receipt);
       }
       case "eth_gasPrice": return ok("0x3b9aca00");
-      case "eth_getCode": return ok("0x608060405234801561001057600080fd5b50");
+      case "eth_getCode": {
+        const at = String(params[0]).toLowerCase();
+        if (contracts.has(at)) return ok(evmBytesToHex(await (await evm()).stateManager.getCode(new EvmAddress(hexToBytes(at as Hex)))));
+        return ok("0x608060405234801561001057600080fd5b50");
+      }
       case "eth_estimateGas": return ok("0x2dc6c");
       case "eth_call": {
         const call = params[0] as { data: Hex; to?: string; from?: string; value?: Hex; gas?: Hex; gasPrice?: Hex };

@@ -15,7 +15,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, loadTestnetSponsor } from "../lib/kovo/config";
-import { registerIdentity, type IdentityRegistration } from "../lib/kovo/onchain";
+import { deploySettlement, registerIdentity, type IdentityRegistration, type SettlementDeployment } from "../lib/kovo/onchain";
+import { AlphaSeller, sellerOnchain } from "../lib/kovo/seller";
 import { KovoConfigError } from "../lib/kovo/transport/index";
 import { loadOrCreateIdentity, publicIdentity, type IdentityWallet } from "../lib/kovo/crypto/identity";
 import { startDemoServer, type DemoServer } from "../lib/kovo/demo-server";
@@ -108,6 +109,8 @@ export interface KovoClient {
    * apart from spending runs. `live: false` (the default unless liveTx) only simulates it.
    */
   registerIdentity(opts?: { live?: boolean }): Promise<IdentityRegistration>;
+  /** Deploys KovoX402Settlement on BSC Testnet from the testnet sponsor. `live: false` only estimates. */
+  deployX402(opts?: { live?: boolean }): Promise<SettlementDeployment>;
   runComparison(): ReturnType<typeof runComparison>;
   runFailClosedKillSwitch(): ReturnType<typeof runKillSwitch>;
   /** Checks every destination once directly and once through Kovo, before a long run. */
@@ -193,7 +196,7 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
 
   async function urls(): Promise<FlowUrls> {
     if (!needsDemo || !demoAllowed) return baseUrls;
-    demo ??= startDemoServer();
+    demo ??= startDemoServer({ seller: new AlphaSeller({ macKey: config.challengeMacKey, ...sellerOnchain(config) }) });
     const d = await demo;
     return {
       ...baseUrls,
@@ -293,8 +296,16 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
       return result;
     },
 
+    async deployX402(opts = {}) {
+      const doLive = opts.live ?? liveTx;
+      const s = sponsor ?? loadTestnetSponsor();
+      if (!s) throw new KovoConfigError("Deploying KovoX402Settlement needs a funded BSC Testnet key: set BSC_TESTNET_PRIVATE_KEY in .env (a testnet-only wallet holding some tBNB from a faucet).");
+      const t = await transportFor();
+      return t.guard(() => deploySettlement({ transport: t, mode, agent: { identityAddress: identity.address }, flow: "rpc" }, baseUrls.testnetRpcUrl, s.account, { live: doLive, tx: { pollMs: config.txPollMs } }));
+    },
+
     async runComparison() {
-      return runComparison({ identity, direct, kovo: await resolveKovo(), urls: await urls(), swapParams: { amountInWei: config.swapAmountWei }, ...(live ? { live } : {}) });
+      return runComparison({ identity, direct, kovo: await resolveKovo(), urls: await urls(), swapParams: { amountInWei: config.swapAmountWei }, ...(live ? { live } : {}), ...(live && config.x402SettlementAddress ? { x402Settlement: config.x402SettlementAddress } : {}) });
     },
 
     async runFailClosedKillSwitch() {
@@ -327,6 +338,7 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
         collectSecrets: opts.collectSecrets,
         swapParams: { amountInWei: config.swapAmountWei },
         ...(live ? { live } : {}),
+        ...(live && config.x402SettlementAddress ? { x402Settlement: config.x402SettlementAddress } : {}),
       });
     },
 

@@ -127,6 +127,9 @@ export interface ProofReport {
         description: string | null;
         reason: string | null;
         settlement: string;
+        /** On-chain settlement only: the mined KovoX402Settlement.pay transaction. */
+        settlementTxHash?: string;
+        settlementExplorerUrl?: string;
         /** "trusted" only when the seller was configured to run behind a tunnel or host. */
         forwardedHeaders: "trusted" | "not-trusted" | null;
       } | null>;
@@ -203,9 +206,11 @@ const hostOf = (u: string) => new URL(u).host;
 const v = (x: string | null | undefined) => x ?? "not sent";
 
 /** The limits for a run that broadcast real BSC Testnet transactions. */
-export function liveLimits(): string[] {
+export function liveLimits(on: { trade: boolean; payment: boolean } = { trade: true, payment: false }): string[] {
   return LIMITS.flatMap((l) =>
-    l === "Trades are a signed dry run, not broadcast."
+    on.payment && l === "Payments are signed but not settled: no tokens move."
+      ? ["With Kovo, the x402 payment was settled on BSC Testnet (0.0001 tBNB, test funds) through KovoX402Settlement and checked by the seller on chain. The Without-Kovo payment stays signed but not settled."]
+      : on.trade && l === "Trades are a signed dry run, not broadcast."
       ? [
           "With Kovo, trades were broadcast on BSC Testnet (test funds only). The Without-Kovo trade stays a signed dry run, so the identity spends nothing.",
           "A testnet sponsor funds each spending wallet in a public transaction, which links the sponsor and the spending wallet on chain. Privacy Pools replaces the sponsor.",
@@ -329,8 +334,9 @@ export function buildProofReport(input: ProofInput): ProofReport {
       resourceUrl: d.sellerObserved?.resourceUrl ?? null,
       description: d.sellerObserved?.description ?? null,
       reason: d.sellerObserved?.reason ?? null,
-      settlement: "signed authorization (not settled)",
+      settlement: d.settlement && d.receiptVerified ? "settled on BSC Testnet and mined (KovoX402Settlement)" : "signed authorization (not settled)",
       forwardedHeaders: d.sellerObserved?.forwardedHeaders ?? null,
+      ...(d.settlement ? { settlementTxHash: d.settlement.txHash, settlementExplorerUrl: d.settlement.explorerUrl } : {}),
     };
   };
   const rpcEv = (run: FlowRun) => {
@@ -373,6 +379,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
   // Part 3: what the seller and trade endpoint received, in every Kovo run.
   const kPaid = kovo.outcomes["paid-data"].data;
   const sellerSeen = kovoRuns.map((r) => r.outcomes["paid-data"].data?.sellerObserved ?? null);
+  const settledRuns = kovoRuns.filter((r) => r.outcomes["paid-data"].data?.settlement);
   const subSeenAll = kovoRuns.map((r) => r.outcomes.swap.data?.submission.observed ?? null);
   const everyRun = <T,>(obs: (T | null)[], ok: (o: T) => boolean, describe: (o: T) => string, missing: string): Pick<Check, "pass" | "detail"> => {
     if (obs.every((o) => o === null)) return { pass: null, detail: missing };
@@ -382,7 +389,10 @@ export function buildProofReport(input: ProofInput): ProofReport {
   const metadataLeakCheck: Check[] = [
     { name: "Seller received no resource_url, description, or reason", ...everyRun(sellerSeen, (o) => !o.resourceUrl && !o.description && !o.reason, (o) => `resource_url: ${v(o.resourceUrl)}; description: ${v(o.description)}; reason: ${v(o.reason)}`, "paid-data flow did not complete") },
     { name: "Seller received no identifying headers", ...everyRun(sellerSeen, (o) => Object.keys(o.identifyingHeaders).length === 0, (o) => Object.keys(o.identifyingHeaders).join(", ") || "none", "paid-data flow did not complete") },
-    { name: "Payment authorization carried only scheme, payer, signature, nonce, expiry, mac", ...everyRun(sellerSeen, (o) => o.authorizationFields.join(",") === "scheme,payer,signature,nonce,expiry,mac" && !o.embeddedChallenge, (o) => o.authorizationFields.join(", "), "paid-data flow did not complete") },
+    {
+      name: settledRuns.length ? "Payment authorization carried only scheme, payer, signature, nonce, expiry, mac (and txHash when settled on chain)" : "Payment authorization carried only scheme, payer, signature, nonce, expiry, mac",
+      ...everyRun(sellerSeen, (o) => (o.authorizationFields.join(",") === "scheme,payer,signature,nonce,expiry,mac" || (settledRuns.length > 0 && o.authorizationFields.join(",") === "scheme,payer,signature,nonce,expiry,mac,txHash")) && !o.embeddedChallenge, (o) => o.authorizationFields.join(", "), "paid-data flow did not complete"),
+    },
     { name: "Trade submission endpoint received no identifying headers", ...everyRun(subSeenAll, (o) => Object.keys(o.identifyingHeaders).length === 0, (o) => Object.keys(o.identifyingHeaders).join(", ") || "none", "not reported by this endpoint") },
   ];
   const dnsLeakCheck: Check = { name: "No local DNS lookups in Kovo mode", pass: input.localDnsQueries === 0, detail: dnsVerdict };
@@ -479,6 +489,13 @@ export function buildProofReport(input: ProofInput): ProofReport {
         ? kovoRuns.map((r, i) => `run ${i + 1}: ${r.outcomes.swap.data?.explorerUrl ?? r.outcomes.swap.data?.failure ?? r.outcomes.swap.error ?? "not broadcast"}`).join("; ")
         : "signed dry runs; nothing was broadcast",
     },
+    {
+      name: "Payment settled on BSC Testnet (live runs only)",
+      pass: settledRuns.length ? kovoRuns.every((r) => !!r.outcomes["paid-data"].data?.settlement && r.outcomes["paid-data"].data.receiptVerified) : null,
+      detail: settledRuns.length
+        ? kovoRuns.map((r, i) => `run ${i + 1}: ${r.outcomes["paid-data"].data?.settlement?.explorerUrl ?? r.outcomes["paid-data"].data?.failure ?? r.outcomes["paid-data"].error ?? "not settled"}${r.outcomes["paid-data"].data?.settlement && !r.outcomes["paid-data"].data.receiptVerified ? " (not accepted by the seller)" : ""}`).join("; ")
+        : "signed authorizations; nothing was settled",
+    },
     { name: "IP address hidden (Live Nym only)", pass: ipIsolationClaimed ? true : null, detail: ipIsolationClaimed ? `exits ${exitIps.join(", ")} vs direct ${directIps.join(", ")}` : "not claimed for this run" },
   ];
 
@@ -535,7 +552,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
     part4_latency: { transportLabel: st.label, samplesRequested: input.samplesRequested, flows: latency },
     appendix_identityAndFunding: { rows, fundingReceipt: funding },
     whatChanged: first.changes,
-    limits: liveRuns.length ? liveLimits() : LIMITS,
+    limits: liveRuns.length || settledRuns.length ? liveLimits({ trade: liveRuns.length > 0, payment: settledRuns.length > 0 }) : LIMITS,
     run: { samples: input.comparisons.length, destinations: input.urls, directRunAt: direct.ranAt, kovoRunAt: kovo.ranAt },
   };
 }
@@ -556,6 +573,7 @@ export interface RunProofOptions {
   /** Broadcast the With-Kovo trades on BSC Testnet. */
   live?: FlowLiveTx;
   swapParams?: SwapParams;
+  x402Settlement?: `0x${string}`;
 }
 
 /** Runs everything the report needs, then builds it. */
@@ -575,6 +593,7 @@ export async function runProofHarness(o: RunProofOptions): Promise<ProofReport> 
         onSession: (s) => o.collectSecrets?.push(s.spendingPrivateKey),
         ...(o.swapParams ? { swapParams: o.swapParams } : {}),
         ...(o.live ? { live: o.live } : {}),
+        ...(o.x402Settlement ? { x402Settlement: o.x402Settlement } : {}),
       }),
     );
   }

@@ -1,5 +1,7 @@
 /** Flow 1: buy the paid signal over x402/B402, signing with the session's spending wallet. */
-import { getAddress, isAddress, type Address } from "viem";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { TxFailedError, payOnChain, type TxRecord } from "./onchain";
+import { RpcError, type RpcContext } from "./rpc";
 import { CONTRACTS } from "./config";
 import { outboundHeaders, type AgentContext } from "./scrub";
 import type { PaymentReceipt, SellerObservation } from "./seller";
@@ -7,7 +9,11 @@ import type { KovoSession } from "./session";
 import type { KovoTransport } from "./transport/index";
 import {
   AUTHORIZATION_FIELDS,
+  NATIVE_TOKEN,
+  ONCHAIN_AUTHORIZATION_FIELDS,
   X402_SCHEME,
+  onchainTerms,
+  resourceHash,
   decodeHeaderJson,
   encodeHeaderJson,
   signPayment,
@@ -33,7 +39,23 @@ export interface PaidDataResult {
   sellerObserved: SellerObservation | null;
   signal: unknown;
   failure: string | null;
-  note: "Payments are signed but not settled.";
+  note: "Payments are signed but not settled." | "Settled on BSC Testnet and mined.";
+  /** On-chain settlement (live BSC Testnet only): the mined KovoX402Settlement.pay transaction. */
+  settlement: TxRecord | null;
+}
+
+/** On-chain settlement for a live With-Kovo run: where to pay, and how to fund the wallet first. */
+export interface PaidDataOnchain {
+  rpc: RpcContext;
+  /** BSC Testnet JSON-RPC (through the agent's transport). */
+  rpcUrl: string;
+  /** The agent's own KovoX402Settlement address; a challenge naming another contract is refused. */
+  settlementContract: Address;
+  /** Tops up and announces the session's spending wallet once (shared with the trade). */
+  ensureFunded: () => Promise<unknown>;
+  /** The agent's cap per on-chain payment (wei). Default 0.001 tBNB. */
+  maxWei?: bigint;
+  tx?: Parameters<typeof payOnChain>[4];
 }
 
 export interface PaidDataOptions {
@@ -41,6 +63,23 @@ export interface PaidDataOptions {
   /** The agent's own spending cap per call, in token base units. Default 1 USDT. */
   maxAmount?: bigint;
   nowMs?: number;
+  /** Settle on BSC Testnet when the seller offers it (live With-Kovo runs only). */
+  onchain?: PaidDataOnchain;
+}
+
+/** Checks an on-chain offer before the agent pays anything. */
+export function validateOnchainOffer(c: PaymentChallenge, o: PaidDataOnchain, nowMs: number): string | null {
+  const offer = c.onchain;
+  if (!offer) return "the seller offers no on-chain settlement";
+  if (offer.chainId !== 97) return `unexpected on-chain chainId ${offer.chainId}`;
+  if (offer.token !== NATIVE_TOKEN) return "unexpected on-chain token (only native tBNB)";
+  if (!isAddress(offer.settlementContract) || getAddress(offer.settlementContract) !== getAddress(o.settlementContract)) return "the challenge names a different settlement contract";
+  if (!isAddress(offer.recipient)) return "invalid on-chain recipient";
+  const amount = BigInt(offer.amount);
+  if (amount <= 0n) return "zero on-chain price";
+  if (amount > (o.maxWei ?? 10n ** 15n)) return `on-chain price ${offer.amount} exceeds the agent's cap ${o.maxWei ?? 10n ** 15n}`;
+  if (c.expiry * 1000 <= nowMs) return "challenge already expired";
+  return null;
 }
 
 /** Checks the seller's terms before the agent signs anything. */
@@ -81,6 +120,7 @@ export async function runPaidDataFlow(
     signal: null,
     failure: null,
     note: "Payments are signed but not settled.",
+    settlement: null,
   };
 
   const first = await transport.request(opts.alphaUrl, { headers: base.headers, timeoutMs: 60_000 }, { flow: "paid-data", purpose: "x402 request" });
@@ -100,19 +140,48 @@ export async function runPaidDataFlow(
     return result;
   }
 
-  const signature = await signPayment(session.spendingAccount, challenge);
-  const minimal: PaymentAuthorization = {
+  // Live With-Kovo runs settle on BSC Testnet when the seller offers it; otherwise sign only.
+  const onchain = mode === "kovo" && opts.onchain && challenge.onchain ? opts.onchain : null;
+  if (onchain) {
+    const bad = validateOnchainOffer(challenge, onchain, opts.nowMs ?? Date.now());
+    if (bad) {
+      result.failure = `refused to pay on chain: ${bad}`;
+      return result;
+    }
+  }
+  const terms = onchain ? onchainTerms(challenge.onchain!, challenge.nonce, challenge.expiry, challenge.resource) : challenge;
+  const signature = await signPayment(session.spendingAccount, terms);
+  if (onchain) {
+    try {
+      await onchain.ensureFunded();
+      result.settlement = await payOnChain(onchain.rpc, onchain.rpcUrl, session.spendingAccount, {
+        settlementContract: challenge.onchain!.settlementContract,
+        recipient: challenge.onchain!.recipient,
+        amountWei: BigInt(challenge.onchain!.amount),
+        nonce: challenge.nonce,
+        expiry: challenge.expiry,
+        resourceHash: resourceHash(challenge.resource),
+      }, onchain.tx);
+    } catch (e) {
+      if (!(e instanceof TxFailedError) && !(e instanceof RpcError)) throw e;
+      result.failure = `on-chain payment failed: ${e.message}`;
+      return result;
+    }
+  }
+  const minimal: PaymentAuthorization & { txHash?: Hex } = {
     scheme: X402_SCHEME,
     payer: session.spendingAddress,
     signature,
     nonce: challenge.nonce,
     expiry: challenge.expiry,
-    mac: challenge.mac,
+    mac: onchain ? challenge.onchain!.mac : challenge.mac,
+    ...(result.settlement ? { txHash: result.settlement.txHash } : {}),
   };
   // Direct mode behaves like a typical client that echoes the whole challenge back.
+  const fields = result.settlement ? ONCHAIN_AUTHORIZATION_FIELDS : AUTHORIZATION_FIELDS;
   const authorization: Record<string, unknown> =
     mode === "kovo"
-      ? Object.fromEntries(AUTHORIZATION_FIELDS.map((k) => [k, minimal[k]]))
+      ? Object.fromEntries(fields.map((k) => [k, minimal[k as keyof typeof minimal]]))
       : { ...minimal, resource: challenge.resource, resource_url: opts.alphaUrl, description: challenge.description, reason: challenge.reason, challenge };
   result.authorizationFieldsSent = Object.keys(authorization);
   const enc = encodeHeaderJson(authorization);
@@ -133,7 +202,10 @@ export async function runPaidDataFlow(
   }
   result.receipt = body.receipt;
   result.signal = body.signal ?? null;
-  result.receiptVerified = body.receipt.verified === true && body.receipt.settlement === "signed-authorization";
+  result.receiptVerified = result.settlement
+    ? body.receipt.verified === true && body.receipt.settlement === "onchain-bsc-testnet" && body.receipt.txHash?.toLowerCase() === result.settlement.txHash.toLowerCase()
+    : body.receipt.verified === true && body.receipt.settlement === "signed-authorization";
+  if (result.receiptVerified && result.settlement) result.note = "Settled on BSC Testnet and mined.";
   result.receiptPayerIsWallet = getAddress(body.receipt.payer) === session.spendingAddress;
   result.ok = result.receiptVerified && result.receiptPayerIsWallet;
   if (!result.ok) result.failure = "receipt not verified for this wallet";

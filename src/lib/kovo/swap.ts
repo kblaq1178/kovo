@@ -38,6 +38,25 @@ export interface LiveTxOptions {
   /** The session's ERC-5564 announcement (Kovo mode); null skips the announce. */
   announcement: StealthAnnouncement | null;
   tx?: Parameters<typeof sendRawAndWait>[3];
+  /** The session's shared setup (already run, or run once on first use). Omitted: the swap runs it. */
+  setup?: () => Promise<LiveSetupRecords>;
+}
+
+/** The once-per-session live setup: the sponsor's top-up and the ERC-5564 announcement. */
+export interface LiveSetupRecords {
+  topUp: TxRecord | null;
+  topUpSkipped: string | null;
+  announce: TxRecord | null;
+}
+
+/** Tops up `wallet` to `topUpWei` (unless it already holds that) and announces it, through ctx.transport. */
+export async function fundAndAnnounce(ctx: RpcContext, rpcUrl: string, wallet: Address, live: Pick<LiveTxOptions, "sponsor" | "topUpWei" | "announcement" | "tx">): Promise<LiveSetupRecords> {
+  const out: LiveSetupRecords = { topUp: null, topUpSkipped: null, announce: null };
+  const held = await balanceOf(ctx, rpcUrl, wallet);
+  if (held >= live.topUpWei) out.topUpSkipped = `the wallet already holds ${held} wei`;
+  else out.topUp = await sponsorTopUp(ctx, rpcUrl, live.sponsor, wallet, live.topUpWei - held, live.tx);
+  if (live.announcement) out.announce = await announceOnChain(ctx, rpcUrl, live.sponsor, live.announcement, live.tx);
+  return out;
 }
 
 export interface LiveTxRecords {
@@ -130,10 +149,9 @@ export async function runSwapDryRun(
     const failLive = (failure: string): SwapResult => ({ ...emptyResult(chainId, wallet, router, path, amountIn, deadline, opts.bep322Url), live, failure });
     if (opts.live.topUpWei <= amountIn) return failLive(`The top-up (${opts.live.topUpWei} wei) must be larger than the trade amount (${amountIn} wei), to leave gas`);
     try {
-      const held = await balanceOf(ctx, opts.rpcUrl, wallet);
-      if (held >= opts.live.topUpWei) live.topUpSkipped = `the wallet already holds ${held} wei`;
-      else live.topUp = await sponsorTopUp(ctx, opts.rpcUrl, opts.live.sponsor, wallet, opts.live.topUpWei - held, opts.live.tx);
-      if (opts.live.announcement) live.announce = await announceOnChain(ctx, opts.rpcUrl, opts.live.sponsor, opts.live.announcement, opts.live.tx);
+      // The session's shared setup when the flows provide it (one top-up for Flow 1 and Flow 3).
+      const setup = opts.live.setup ? await opts.live.setup() : await fundAndAnnounce(ctx, opts.rpcUrl, wallet, opts.live);
+      Object.assign(live, setup);
     } catch (e) {
       if (!(e instanceof TxFailedError) && !(e instanceof RpcError)) throw e;
       return failLive(`Live setup failed: ${e.message}`);

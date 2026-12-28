@@ -85,7 +85,7 @@ Kovo never changes route on its own. With `KOVO_TRANSPORT=nym` (the default), if
 | Local Mixnet Proxy Harness | A real local SOCKS5 hop with simulated latency | Not Nym; does not change the IP. Only when `KOVO_TRANSPORT=harness` is set |
 | ERC-5564 spending wallet | Real derivation, view tags, key recovery (checked against an independent implementation) | none |
 | ERC-8004 identity | Persistent local identity wallet; live BSC registry and balance reads. `kovo register-identity --live-tx` registers it on the BSC Testnet registry (`0x8004A818…BD9e`, AgentIdentity 2.0.0) and records the agent ID | Testnet only. A dry run without `--live-tx`. The testnet sponsor pays its gas, which links them on chain |
-| Paid data (x402/B402) | HTTP 402 challenge, EIP-712 authorization, server-side verification, receipt | **Payments are signed but not settled.** No tokens move |
+| Paid data (x402/B402) | HTTP 402 challenge, EIP-712 authorization, server-side verification, receipt. With live transactions and a deployed `KovoX402Settlement` (`KOVO_X402_SETTLEMENT_ADDRESS`), the With-Kovo payment is **settled on BSC Testnet**: 0.0001 tBNB through the contract, and the seller checks the mined `PaymentSettled` log before serving | Otherwise **payments are signed but not settled**; no tokens move. The Without-Kovo payment is always signed only. The payment's resource hash is public on chain |
 | Chain reads | Live BSC mainnet and testnet JSON-RPC | none |
 | Trade | Real PancakeSwap V2 calldata, `eth_call` / `eth_estimateGas`, signed transaction, on BSC Testnet (WBNB → BUSD) by default. With `KOVO_LIVE_TX=1` (or `--live-tx`), the With-Kovo trade is **broadcast on BSC Testnet and mined**, with a BscScan link | Without live transactions: **signed dry run, not broadcast**, submitted to a dry-run BEP-322 simulator. The Without-Kovo trade is always a dry run. Mainnet (`KOVO_CHAIN=bsc-mainnet`) is dry run only |
 | ERC-5564 announce | With live transactions, a real `announce` on the BSC Testnet Announcer (`0x5564…5564`) for each fresh spending wallet | Sent by the testnet sponsor |
@@ -199,6 +199,7 @@ Open `http://localhost:3000`. Without Nym running, the page says so and Kovo-mod
 | `proxy [--port 8787]` | Starts the local proxy on 127.0.0.1 |
 | `identity` | Reads the public identity wallet, and its BSC Testnet registration, separately from spending runs |
 | `register-identity [--live-tx]` | Registers the ERC-8004 identity on BSC Testnet, or shows the existing registration. A dry run without `--live-tx` |
+| `deploy-x402 [--live-tx]` | Deploys `KovoX402Settlement` (`contracts/KovoX402Settlement.sol`) on BSC Testnet from the testnet sponsor and prints its address. A gas estimate without `--live-tx` |
 | `serve-demo [--port 8790] [--trust-proxy]` | Serves only the demo seller and trade simulator (for a live Nym run; `--trust-proxy` behind the tunnel) |
 
 Add `--json` to `status`, `stealth`, `run`, `identity` or `register-identity` for machine-readable output.
@@ -214,7 +215,13 @@ or stopped):
 2. it announces the wallet on the ERC-5564 Announcer;
 3. the spending wallet swaps 0.0005 tBNB for BUSD on PancakeSwap V2.
 
-Kovo waits for each receipt and links it on `testnet.bscscan.com`. The key is never printed,
+Kovo waits for each receipt and links it on `testnet.bscscan.com`.
+
+With a settlement contract (`npm run kovo -- deploy-x402 --live-tx` once, then
+`KOVO_X402_SETTLEMENT_ADDRESS` in `.env`), the same spending wallet also settles the x402 payment
+on chain. One 0.0025 tBNB top-up covers both, so a session mines four transactions: the top-up,
+the announce, `KovoX402Settlement.pay` (0.0001 tBNB), and the swap. The contract is compiled with
+solcjs (`npm run contracts`); the ABI and bytecode are in `src/lib/kovo/contracts/x402-settlement.ts`. The key is never printed,
 returned by the website's API, or written to a report. The sponsor's top-up is public and links it
 to the spending wallet; Privacy Pools replaces it. The website broadcasts only when
 someone clicks "Run the demo", at most once a minute.
