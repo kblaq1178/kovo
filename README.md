@@ -6,9 +6,10 @@ Kovo is a privacy proxy for AI agents on BNB Chain. Point an agent at Kovo, and 
 
 - **Track:** BNB Chain Privacy Hackathon, Nym: Network Privacy for Wallets, Apps and Agents
 - **Demo:** not deployed yet
-- **Video:** not recorded yet
-- **X post:** draft only, not posted
-- **Live Nym report:** not recorded yet (see [live Nym verification](docs/live-nym-verification.md))
+- **Video:** planned, not recorded ([plan](docs/demo-video-plan.md))
+- **X post:** draft only, not posted ([draft](docs/submission.md#x-post-draft-thread))
+- **Live Nym report:** [saved run](reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md), 5 runs per mode, all 8 checks passed ([details](docs/live-nym-verification.md))
+- **Final verification:** 50 of 50 checks against the acceptance criteria ([docs/verification.md](docs/verification.md); rerun with `scripts\verify.ps1`)
 - **License:** not chosen yet
 
 ## The problem
@@ -93,7 +94,15 @@ Kovo never changes route on its own. With `KOVO_TRANSPORT=nym` (the default), if
 
 Before the long run, a preflight checks every destination directly and through Kovo. Completion checks cover every sample. Live Nym reports go to `reports/live-nym/`; harness reports go to `reports/harness/` (not committed); a report that fails any check goes only to the ignored `reports/tmp/rejected/`. A report that used mock chain data is labelled as mock and can never be saved as a live Nym report.
 
-**Live numbers:** pending the live Nym run (Milestone 8). The lost-connection result in every run so far: **3/3 refused · 0 direct fallbacks**.
+**Live numbers** (saved live Nym run, median of 5 per mode):
+
+| Task | Without Kovo | Through Nym |
+| --- | --- | --- |
+| Buying market data | 1.4 s | 4.8 s |
+| Checking BNB Chain | 5.0 s | 42.9 s |
+| Preparing a trade | 3.5 s | 22.7 s |
+
+Services saw a Nym exit in every run, never the operator's address. Lost connection, in every run: **3/3 refused · 0 direct fallbacks**.
 
 ## Threat model in short
 
@@ -229,8 +238,8 @@ src/proxy/              local proxy
 src/privacy/            optional simulated Privacy Pools funding
 src/server/, src/app/   website and API routes
 examples/               SDK agent, local-proxy agent
-scripts/                proof, start-nym (sh, ps1, WSL2), check-nym, live-nym-run.ps1
-docs/                   judge guide, threat model, live Nym verification, Windows, hosting, submission
+scripts/                proof, start-nym (sh, ps1, WSL2), check-nym, live-nym-run.ps1, verify.ps1
+docs/                   judge guide, threat model, live Nym verification, final verification, Windows, hosting, submission, demo video plan
 design/                 design proposal, mockups, screenshots
 reports/live-nym/       the saved live Nym report (after the live run)
 tests/
