@@ -1,3 +1,7 @@
 # Shell scripts run inside WSL2 or Linux: always LF, also when the repository is checked out on
 # Windows (CRLF breaks bash: "set: pipefail: invalid option name").
 *.sh text eol=lf
+
+# The saved live Nym reports are committed exactly as approved: never convert their line endings,
+# so a Windows checkout has the same bytes (and the website serves the same bytes).
+reports/live-nym/** -text
