@@ -62,7 +62,7 @@ is down, with no direct fallback.
 What this adds to what observers can see:
 - **The sponsor is linked to the spending wallet.** The testnet sponsor's top-up is a public
   transfer to the fresh spending wallet, and the sponsor also sends its ERC-5564 announcement. Until
-  Privacy Pools (Milestone C) replaces the sponsor, anyone can connect the two.
+  Privacy Pools replaces the sponsor, anyone can connect the two.
 - **The sponsor is linked to the identity too, if it paid the identity's registration gas.**
   `register-identity --live-tx` has the sponsor send that gas, so one sponsor connects the identity
   and the spending wallets on chain. Use the sponsor only on testnet, and treat this link as known.

@@ -14,8 +14,11 @@ const ROWS = [
   "resource_url the seller received",
   "Identifying headers the seller received",
   "IP address the seller saw",
+  // Only present when the With-Kovo trade was broadcast on BSC Testnet.
+  "Trade",
 ];
-const shortIfAddress = (v: string) => (/^0x[0-9a-fA-F]{40}$/.test(v) ? short(v) : v);
+const shortIfAddress = (v: string) =>
+  /^0x[0-9a-fA-F]{40}$/.test(v) ? short(v) : v.replace(/0x[0-9a-fA-F]{64}/g, (h) => `${h.slice(0, 10)}…${h.slice(-6)}`);
 
 export function DemoActions() {
   const { runDemo, demoPhase, runKill, killPhase, runReport, reportPhase, report } = useKovo();
@@ -98,7 +101,7 @@ export function DemoWindow() {
                 {snapshot && ([
                   ["Buying market data", "paidData", "Payments are signed but not settled."],
                   ["Checking BNB Chain", "rpc", snapshot.kovo.blockNumber ? `Block ${snapshot.kovo.blockNumber.toLocaleString("en-US")}` : ""],
-                  ["Preparing a trade", "swap", "Signed dry run, not broadcast."],
+                  ["Preparing a trade", "swap", snapshot.kovo.trade?.broadcast ? "Broadcast on BSC Testnet and mined." : "Signed dry run, not broadcast."],
                 ] as const).map(([name, key, note]) => (
                   <tr key={name}>
                     <td>{name}</td>
@@ -108,6 +111,20 @@ export function DemoWindow() {
                 ))}
               </tbody>
             </table>
+            {snapshot?.kovo.trade?.broadcast && snapshot.kovo.trade.txs.length > 0 && (
+              <div className="txlist">
+                <p className="muted small">BSC Testnet transactions, With Kovo (test funds only; the Without-Kovo trade stays a signed dry run):</p>
+                <ul>
+                  {snapshot.kovo.trade.txs.map((t) => (
+                    <li key={t.txHash}>
+                      <span>{t.label}</span>
+                      <a href={t.explorerUrl} target="_blank" rel="noopener noreferrer">{`${t.txHash.slice(0, 10)}…${t.txHash.slice(-6)}`}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {snapshot?.liveTx?.notice && <p className="muted small txnote">{snapshot.liveTx.notice}</p>}
           </div>
         )}
         {tab === "lost" && (

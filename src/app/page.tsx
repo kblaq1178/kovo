@@ -147,7 +147,8 @@ await kovo.submitPrivateSwap({ amountInWei: 10n ** 15n });`}</pre>
             <div><h3>Kovo doesn&apos;t</h3><ul>
               <li>Transactions on BNB Chain are still public, including trade amounts.</li>
               <li>Sending money directly from your agent&apos;s public wallet to its spending wallet can link the two.</li>
-              <li>In this demo, payments are signed but not settled, trades are simulated, and funding the spending wallet through Privacy Pools is simulated too.</li></ul></div>
+              <li>In this demo, payments are signed but not settled, and funding the spending wallet through Privacy Pools is simulated.</li>
+              <li>Trades are signed dry runs unless live BSC Testnet transactions are turned on. Then the With-Kovo trade is broadcast on BSC Testnet with test funds from a testnet sponsor, whose top-up links it to the spending wallet until Privacy Pools replaces it.</li></ul></div>
           </div>
         </div>
       </section>

@@ -120,6 +120,12 @@ h2.big { font-weight: 500; font-size: 54px; line-height: 1.04; letter-spacing: -
 .side .meta { margin: 26px 10px 0; font-size: 13px; color: var(--graphite); line-height: 1.5; }
 .side .meta b { display: block; color: var(--ink); font-weight: 500; font-size: 14px; }
 .transport-strip { display: none; }
+.txlist { margin-top: 18px; }
+.txlist p { margin: 0 0 8px; }
+.txlist ul { list-style: none; margin: 0; padding: 0; }
+.txlist li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid var(--hairline); font-size: 14px; }
+.txlist a { color: var(--ink); overflow-wrap: anywhere; }
+.txnote { margin-top: 12px; }
 .pane { padding: 24px 28px 28px; }
 .pane-head { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; border-bottom: 1px solid var(--hairline); padding-bottom: 16px; margin-bottom: 8px; }
 .pane-head h3 { margin: 0; font-size: 21px; font-weight: 500; }

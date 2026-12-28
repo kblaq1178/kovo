@@ -166,7 +166,7 @@ async function run(a: Args): Promise<number> {
         else if (live.topUpSkipped) out(`  ${live.sponsorLabel}: skipped, ${live.topUpSkipped}`);
         if (live.announce) out(`  ${live.announce.label}: ${live.announce.explorerUrl}`);
         if (live.swap) out(`  ${live.swap.label}: ${live.swap.explorerUrl} (block ${live.swap.blockNumber}, gas ${live.swap.gasUsed})`);
-        out("  The sponsor's top-up is public and links it to the spending wallet until Privacy Pools (Milestone C).");
+        out("  The sponsor's top-up is public and links it to the spending wallet until Privacy Pools.");
         out("\nPayments are signed but not settled. The With-Kovo trade was broadcast on BSC Testnet; the Without-Kovo trade is a signed dry run.");
       } else {
         out("\nPayments are signed but not settled. Trades are a signed dry run, not broadcast.");

@@ -89,7 +89,7 @@ Kovo never changes route on its own. With `KOVO_TRANSPORT=nym` (the default), if
 | Chain reads | Live BSC mainnet and testnet JSON-RPC | none |
 | Trade | Real PancakeSwap V2 calldata, `eth_call` / `eth_estimateGas`, signed transaction, on BSC Testnet (WBNB → BUSD) by default. With `KOVO_LIVE_TX=1` (or `--live-tx`), the With-Kovo trade is **broadcast on BSC Testnet and mined**, with a BscScan link | Without live transactions: **signed dry run, not broadcast**, submitted to a dry-run BEP-322 simulator. The Without-Kovo trade is always a dry run. Mainnet (`KOVO_CHAIN=bsc-mainnet`) is dry run only |
 | ERC-5564 announce | With live transactions, a real `announce` on the BSC Testnet Announcer (`0x5564…5564`) for each fresh spending wallet | Sent by the testnet sponsor |
-| Funding the spending wallet | With live transactions: a real **testnet sponsor top-up** (0.002 tBNB), labelled "Testnet sponsor top-up (temporary until Milestone C Privacy Pools)" | **Not unlinkable**: the public top-up links the sponsor and the spending wallet. Privacy Pools (Milestone C) replaces it |
+| Funding the spending wallet | With live transactions: a real **testnet sponsor top-up** (0.002 tBNB), labelled "Testnet sponsor top-up (temporary until Privacy Pools)" | **Not unlinkable**: the public top-up links the sponsor and the spending wallet. Privacy Pools replaces it |
 | Privacy Pools funding (optional) | Local note, commitment, Merkle inclusion proof | **Simulated.** No deposit |
 
 ## Routing report
@@ -216,7 +216,7 @@ or stopped):
 
 Kovo waits for each receipt and links it on `testnet.bscscan.com`. The key is never printed,
 returned by the website's API, or written to a report. The sponsor's top-up is public and links it
-to the spending wallet; Privacy Pools (Milestone C) replaces it. The website broadcasts only when
+to the spending wallet; Privacy Pools replaces it. The website broadcasts only when
 someone clicks "Run the demo", at most once a minute.
 
 ### SDK

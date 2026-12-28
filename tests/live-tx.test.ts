@@ -159,7 +159,7 @@ describe("chain 97 trade, live (KOVO_LIVE_TX=1, mock chain)", () => {
       // 1. Sponsor top-up, labelled as temporary until Privacy Pools.
       expect(mined[0]).toMatchObject({ from: SPONSOR.address, value: 2n * 10n ** 15n });
       expect(s.live!.topUp).toMatchObject({ label: SPONSOR_TOPUP_LABEL, from: SPONSOR.address, to: wallet, valueWei: (2n * 10n ** 15n).toString() });
-      expect(SPONSOR_TOPUP_LABEL).toBe("Testnet sponsor top-up (temporary until Milestone C Privacy Pools)");
+      expect(SPONSOR_TOPUP_LABEL).toBe("Testnet sponsor top-up (temporary until Privacy Pools)");
       // 2. ERC-5564 announce of this session's stealth address.
       const ann = decodeFunctionData({ abi: ERC5564_ANNOUNCER_ABI, data: mined[1]!.data });
       const a = cmp.kovo.session.announcement!;
@@ -262,7 +262,7 @@ describe("chain 97 trade, live (KOVO_LIVE_TX=1, mock chain)", () => {
       expect(report.limits.join(" ")).toMatch(/broadcast on BSC Testnet \(test funds only\)/);
       expect(report.limits).not.toContain("Trades are a signed dry run, not broadcast.");
       const funding = report.appendix_identityAndFunding.rows.find((r) => r.detail === "Funding unlinkability")!;
-      expect(funding.kovo).toMatch(/links them on chain until Privacy Pools \(Milestone C\)/);
+      expect(funding.kovo).toMatch(/links them on chain until Privacy Pools/);
 
       const p = prepareProofReport(report, { reportsDir: path.join(tmp, "reports"), secrets });
       expect(p.markdown).toContain("https://testnet.bscscan.com/tx/");

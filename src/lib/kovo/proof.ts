@@ -207,7 +207,7 @@ export function liveLimits(): string[] {
     l === "Trades are a signed dry run, not broadcast."
       ? [
           "With Kovo, trades were broadcast on BSC Testnet (test funds only). The Without-Kovo trade stays a signed dry run, so the identity spends nothing.",
-          "A testnet sponsor funds each spending wallet in a public transaction, which links the sponsor and the spending wallet on chain. Privacy Pools (Milestone C) replaces the sponsor.",
+          "A testnet sponsor funds each spending wallet in a public transaction, which links the sponsor and the spending wallet on chain. Privacy Pools replaces the sponsor.",
         ]
       : [l],
   );
@@ -434,7 +434,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
       detail: "Funding unlinkability",
       direct: "n/a: the identity pays directly",
       kovo: sponsored
-        ? `not shown: the sponsor ${sponsored.sponsor} funded the spending wallet in a public transaction, which links them on chain until Privacy Pools (Milestone C) replaces the sponsor`
+        ? `not shown: the sponsor ${sponsored.sponsor} funded the spending wallet in a public transaction, which links them on chain until Privacy Pools replaces the sponsor`
         : funding ? `Simulated only: inclusion proof ${funding.inclusionProof.verified ? "verifies" : "fails"}; no deposit made` : "not shown; funding the spending wallet straight from the identity would link them",
     },
   ];

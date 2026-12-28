@@ -21,7 +21,7 @@ import { RpcError, rpcCall, type RpcContext } from "./rpc";
 import type { StealthAnnouncement } from "./session";
 
 export const TESTNET_CHAIN_ID = 97;
-export const SPONSOR_TOPUP_LABEL = "Testnet sponsor top-up (temporary until Milestone C Privacy Pools)";
+export const SPONSOR_TOPUP_LABEL = "Testnet sponsor top-up (temporary until Privacy Pools)";
 
 export const ERC5564_ANNOUNCER_ABI = parseAbi([
   "function announce(uint256 schemeId, address stealthAddress, bytes ephemeralPubKey, bytes metadata)",
