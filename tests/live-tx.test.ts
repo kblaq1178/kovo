@@ -371,3 +371,70 @@ describe("website: live transactions only on an explicit run, one per cooldown",
     }
   });
 });
+
+describe("regressions from the first live BSC Testnet run", () => {
+  const swapCalls = (from: number) =>
+    bsc.requests.slice(from).filter((r) => r.chain === "testnet" && r.method === "eth_call" && String((r.params[0] as { data?: string }).data ?? "").startsWith("0x7ff36ab5"));
+  const quoteCalls = (from: number) =>
+    bsc.requests.slice(from).filter((r) => r.chain === "testnet" && r.method === "eth_call" && String((r.params[0] as { data?: string }).data ?? "").startsWith("0xd06ca61f"));
+
+  it("quotes on chain 97's router (not mainnet's) and caps gas in the swap eth_call, so a funded 0.002 tBNB wallet simulates without an override", async () => {
+    bsc.balances.set(SPONSOR.address.toLowerCase(), 10n * ONE_BNB);
+    const from = bsc.requests.length;
+    const k = client({ BSC_TESTNET_PRIVATE_KEY: SPONSOR_KEY, KOVO_LIVE_TX: "1" });
+    try {
+      const cmp = await k.runComparison();
+      expect(cmp.direct.outcomes.swap.ok).toBe(true);
+      expect(cmp.kovo.outcomes.swap.ok).toBe(true);
+      const quotes = quoteCalls(from);
+      expect(quotes.length).toBeGreaterThanOrEqual(2);
+      expect(quotes.every((r) => getAddress((r.params[0] as { to: string }).to) === getAddress(CONTRACTS.pancakeV2Router[97]))).toBe(true);
+      const sims = swapCalls(from);
+      expect(sims.length).toBeGreaterThanOrEqual(2);
+      expect(sims.every((r) => (r.params[0] as { gas?: string }).gas === "0x493e0")).toBe(true);
+      expect(cmp.kovo.outcomes.swap.data!.simulation.balanceOverrideUsed).toBe(false);
+    } finally {
+      await k.close();
+    }
+  });
+
+  it("when the swap fails after the top-up and announce were mined, the result keeps them and the CLI prints their BscScan links", async () => {
+    bsc.balances.set(SPONSOR.address.toLowerCase(), 10n * ONE_BNB);
+    bsc.quoteError = "execution reverted: 0x";
+    const k = client({ BSC_TESTNET_PRIVATE_KEY: SPONSOR_KEY, KOVO_LIVE_TX: "1" });
+    try {
+      const cmp = await k.runComparison();
+      const s = cmp.kovo.outcomes.swap.data!;
+      expect(cmp.kovo.outcomes.swap.ok).toBe(false);
+      expect(s.failure).toMatch(/^Failed after the live setup was mined: eth_call: execution reverted: 0x/);
+      expect(s.broadcast).toBe(false);
+      expect(s.live!.topUp!.explorerUrl).toMatch(/^https:\/\/testnet\.bscscan\.com\/tx\/0x[0-9a-f]{64}$/);
+      expect(s.live!.announce!.explorerUrl).toMatch(/^https:\/\/testnet\.bscscan\.com\/tx\/0x[0-9a-f]{64}$/);
+      expect(s.live!.swap).toBeNull();
+    } finally {
+      await k.close();
+    }
+
+    const lines: string[] = [];
+    const spyOut = vi.spyOn(process.stdout, "write").mockImplementation((x) => (lines.push(String(x)), true));
+    const spyErr = vi.spyOn(process.stderr, "write").mockImplementation((x) => (lines.push(String(x)), true));
+    try {
+      for (const [key, v] of Object.entries({
+        KOVO_TRANSPORT: "harness", KOVO_HARNESS_LATENCY_MS: "0", BSC_TESTNET_PRIVATE_KEY: SPONSOR_KEY, KOVO_LIVE_TX: "", KOVO_CHAIN: "",
+        BSC_RPC_URL: lh(bsc.mainnetUrl), BSC_TESTNET_RPC_URL: lh(bsc.testnetUrl), IP_ECHO_URL: lh(echo.url), KOVO_DATA_DIR: path.join(tmp, "cli-live"), KOVO_TX_POLL_MS: "1",
+      })) vi.stubEnv(key, v);
+      expect(await main(["demo", "--live-tx"])).toBe(1);
+    } finally {
+      spyOut.mockRestore();
+      spyErr.mockRestore();
+      bsc.quoteError = null;
+    }
+    const text = lines.join("");
+    expect(text).toMatch(/Testnet sponsor top-up \(temporary until Privacy Pools\): https:\/\/testnet\.bscscan\.com\/tx\/0x[0-9a-f]{64}/);
+    expect(text).toMatch(/ERC-5564 announce: https:\/\/testnet\.bscscan\.com\/tx\/0x[0-9a-f]{64}/);
+    expect(text).toMatch(/Swap: not broadcast\. Failed after the live setup was mined/);
+    expect(text).toContain("The transactions above were mined on BSC Testnet; the swap was not.");
+    expect(text).not.toContain("The With-Kovo trade was broadcast");
+    expect(text.toLowerCase()).not.toContain(keyHex);
+  });
+});

@@ -206,6 +206,7 @@ async function freshRun(origin: string, opts: { live?: boolean } = {}): Promise<
     onSession: (s) => {
       if (s.mode === "kovo") session = s;
     },
+    swapParams: { amountInWei: config().swapAmountWei },
     ...(decision.live ? { live: decision.live } : {}),
   });
   return {

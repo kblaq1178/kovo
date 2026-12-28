@@ -167,6 +167,8 @@ async function runOne<T extends { ok: boolean }>(
     out.refused = e instanceof KovoFailClosedError;
     out.errorName = (e as Error).name;
     out.error = (e as Error).message;
+    // A live trade that already mined its top-up or announce reports them even when it then stops.
+    out.data = ((e as { partialResult?: T }).partialResult ?? null) as T | null;
   }
   out.durationMs = Math.round(performance.now() - started);
   if (!out.refused) {

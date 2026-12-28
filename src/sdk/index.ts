@@ -294,7 +294,7 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
     },
 
     async runComparison() {
-      return runComparison({ identity, direct, kovo: await resolveKovo(), urls: await urls(), ...(live ? { live } : {}) });
+      return runComparison({ identity, direct, kovo: await resolveKovo(), urls: await urls(), swapParams: { amountInWei: config.swapAmountWei }, ...(live ? { live } : {}) });
     },
 
     async runFailClosedKillSwitch() {
@@ -325,6 +325,7 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
         privacyPools: options.fundingMode === "privacy-pools-simulated",
         onProgress: opts.onProgress,
         collectSecrets: opts.collectSecrets,
+        swapParams: { amountInWei: config.swapAmountWei },
         ...(live ? { live } : {}),
       });
     },

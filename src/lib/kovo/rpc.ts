@@ -122,8 +122,9 @@ export interface PancakeQuote {
 }
 
 /** PancakeSwap V2 getAmountsOut via eth_call on BSC mainnet. */
-export async function quotePancakeV2(ctx: RpcContext, url: string, amountInWei: bigint, path: Address[]): Promise<PancakeQuote> {
-  const router = getAddress(CONTRACTS.pancakeV2Router[56]);
+/** getAmountsOut on the PancakeSwap V2 router of `chainId` (the RPC at `url` must serve that chain). */
+export async function quotePancakeV2(ctx: RpcContext, url: string, amountInWei: bigint, path: Address[], chainId: 56 | 97 = 56): Promise<PancakeQuote> {
+  const router = getAddress(CONTRACTS.pancakeV2Router[chainId]);
   const data = encodeFunctionData({ abi: PANCAKE_V2_ROUTER_ABI, functionName: "getAmountsOut", args: [amountInWei, path] });
   const out = await rpcCall<Hex>(ctx, url, "eth_call", [{ to: router, data }, "latest"]);
   const amounts = decodeFunctionResult({ abi: PANCAKE_V2_ROUTER_ABI, functionName: "getAmountsOut", data: out });

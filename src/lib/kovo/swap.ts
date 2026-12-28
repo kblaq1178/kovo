@@ -140,16 +140,31 @@ export async function runSwapDryRun(
     }
   }
 
+  try {
+    return await simulateSignSubmit();
+  } catch (e) {
+    // After a live top-up or announce has been mined, never lose those records: return them with
+    // the failure. A stopped transport (KovoFailClosedError) still stops the flow, carrying them.
+    if (!live || (!live.topUp && !live.announce)) throw e;
+    const partial: SwapResult = { ...emptyResult(chainId, wallet, router, path, amountIn, deadline, opts.bep322Url), live, failure: `Failed after the live setup was mined: ${(e as Error).message}` };
+    if (e instanceof RpcError || e instanceof TxFailedError) return partial;
+    Object.defineProperty(e as object, "partialResult", { value: partial, enumerable: false });
+    throw e;
+  }
+
+  async function simulateSignSubmit(): Promise<SwapResult> {
   const nonce = Number(BigInt(await rpcCall<Hex>(ctx, opts.rpcUrl, "eth_getTransactionCount", [wallet, "pending"])));
   const gasPrice = BigInt(await rpcCall<Hex>(ctx, opts.rpcUrl, "eth_gasPrice"));
-  const quote = await quotePancakeV2(ctx, opts.rpcUrl, amountIn, path);
+  const quote = await quotePancakeV2(ctx, opts.rpcUrl, amountIn, path, chainId);
   const amountOutMin = (BigInt(quote.amountOut) * (10_000n - slippage)) / 10_000n;
   const data = encodeFunctionData({
     abi: PANCAKE_V2_ROUTER_ABI,
     functionName: "swapExactETHForTokens",
     args: [amountOutMin, path, wallet, BigInt(deadline)],
   });
-  const call = { from: wallet, to: router, value: `0x${amountIn.toString(16)}`, data, gasPrice: `0x${gasPrice.toString(16)}` };
+  // An explicit gas cap: with gasPrice but no gas, BSC nodes assume 50,000,000 gas for the balance
+  // check, so a wallet holding a 0.002 tBNB top-up would look unable to pay.
+  const call = { from: wallet, to: router, value: `0x${amountIn.toString(16)}`, data, gasPrice: `0x${gasPrice.toString(16)}`, gas: `0x${SWAP_FALLBACK_GAS.toString(16)}` };
   const override = { [wallet]: { balance: `0x${OVERRIDE_BALANCE.toString(16)}` } };
 
   const result: SwapResult = {
@@ -266,6 +281,7 @@ export async function runSwapDryRun(
   result.ok = result.simulation.ok && result.signedTx.signerMatches && result.submission.accepted && result.submission.signerMatches;
   if (!result.ok && !result.failure) result.failure = result.submission.error ?? "Submission was not accepted as a dry run";
   return result;
+}
 }
 
 function emptyResult(chainId: TradeChainId, wallet: Address, router: Address, path: Address[], amountIn: bigint, deadline: number, bep322Url: string): SwapResult {

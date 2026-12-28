@@ -9,6 +9,7 @@
  */
 import type { IdentityWallet } from "./crypto/identity";
 import { killSwitchFlows, runComparison, type ComparisonRow, type FlowRun, type FlowUrls , type FlowLiveTx } from "./flows";
+import type { SwapParams } from "./swap";
 import { SCRUBBED_HEADERS, isLoopbackAddress, normalizeIp } from "./scrub";
 import { prepareCompliantFunding, type SimulatedFundingReceipt } from "../../privacy/privacy-pools";
 import {
@@ -554,6 +555,7 @@ export interface RunProofOptions {
   collectSecrets?: Uint8Array[];
   /** Broadcast the With-Kovo trades on BSC Testnet. */
   live?: FlowLiveTx;
+  swapParams?: SwapParams;
 }
 
 /** Runs everything the report needs, then builds it. */
@@ -571,6 +573,7 @@ export async function runProofHarness(o: RunProofOptions): Promise<ProofReport> 
         kovo: o.kovo,
         urls: o.urls,
         onSession: (s) => o.collectSecrets?.push(s.spendingPrivateKey),
+        ...(o.swapParams ? { swapParams: o.swapParams } : {}),
         ...(o.live ? { live: o.live } : {}),
       }),
     );

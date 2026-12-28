@@ -39,12 +39,14 @@ export interface MockBsc {
   mined: MinedTx[];
   /** Live tests: mine transactions to this address with status 0x0 (reverted). */
   revertTo: Address | null;
+  /** Live tests: make getAmountsOut fail (to test a failure after the top-up and announce). */
+  quoteError: string | null;
   close(): Promise<void>;
 }
 
 /** A small stand-in for BSC JSON-RPC (mainnet at /mainnet, testnet at /testnet). */
 export async function startMockBsc(): Promise<MockBsc> {
-  const mock = { requests: [], swapMode: "needs-override", balances: new Map(), mined: [], revertTo: null } as unknown as MockBsc;
+  const mock = { requests: [], swapMode: "needs-override", balances: new Map(), mined: [], revertTo: null, quoteError: null } as unknown as MockBsc;
   const nonces = new Map<string, number>();
   const receipts = new Map<string, { receipt: Record<string, unknown>; polled: boolean }>();
   const agents = new Map<string, bigint[]>();
@@ -116,7 +118,14 @@ export async function startMockBsc(): Promise<MockBsc> {
       case "eth_getCode": return ok("0x608060405234801561001057600080fd5b50");
       case "eth_estimateGas": return ok("0x2dc6c");
       case "eth_call": {
-        const call = params[0] as { data: Hex; to?: string; from?: string; value?: Hex };
+        const call = params[0] as { data: Hex; to?: string; from?: string; value?: Hex; gas?: Hex; gasPrice?: Hex };
+        // Like BSC Testnet: a router call on the wrong chain hits an address with no pair behind it
+        // and reverts with empty data.
+        const routerHere = getAddress(CONTRACTS.pancakeV2Router[chain === "testnet" ? 97 : 56]);
+        if ((call.data.startsWith(GET_AMOUNTS) || call.data.startsWith(SWAP)) && call.to && getAddress(call.to) !== routerHere) {
+          return err(3, "execution reverted: 0x");
+        }
+        if (call.data.startsWith(GET_AMOUNTS) && mock.quoteError) return err(3, mock.quoteError);
         if (call.to && getAddress(call.to) === REGISTRY_97) {
           const { functionName, args } = decodeFunctionData({ abi: ERC8004_IDENTITY_ABI, data: call.data });
           const owned = (a: string) => agents.get(a.toLowerCase()) ?? [];
@@ -134,6 +143,12 @@ export async function startMockBsc(): Promise<MockBsc> {
         }
         if (call.data.startsWith(SWAP)) {
           if (mock.swapMode === "revert") return err(3, "execution reverted: PancakeRouter: INSUFFICIENT_OUTPUT_AMOUNT");
+          // Like BSC Testnet: with gasPrice but no gas, the node assumes 50,000,000 gas for the balance check.
+          const assumedGas = call.gas ? BigInt(call.gas) : call.gasPrice ? 50_000_000n : 0n;
+          const need = BigInt(call.value ?? "0x0") + assumedGas * BigInt(call.gasPrice ?? "0x0");
+          if (!params[2] && call.from && bal(call.from) > 0n && bal(call.from) < need) {
+            return err(-32000, `err: insufficient funds for gas * price + value: address ${call.from} have ${bal(call.from)} want ${need} (supplied gas ${call.gas ? BigInt(call.gas) : 50_000_000n})`);
+          }
           const funded = !!call.from && bal(call.from) >= BigInt(call.value ?? "0x0");
           if (mock.swapMode === "needs-override" && !params[2] && !funded) return err(-32000, "insufficient funds for gas * price + value: balance 0, tx cost 1300000000000000");
           return ok(encodeFunctionResult({ abi: PANCAKE_V2_ROUTER_ABI, functionName: "swapExactETHForTokens", result: [10n ** 15n, QUOTE_OUT] }));
