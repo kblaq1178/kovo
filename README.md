@@ -5,7 +5,7 @@ Kovo is a privacy proxy for AI agents on BNB Chain. Point an agent at Kovo, and 
 **Three protections, one connection:** network (Nym mixnet), identity (a separate ERC-5564 spending wallet), and payments (no identifying details).
 
 - **Track:** BNB Chain Privacy Hackathon, Nym: Network Privacy for Wallets, Apps and Agents
-- **Demo:** not deployed yet
+- **Demo:** https://kovo-web-production-b1d7bd4b.up.railway.app (hosted on Railway with the Local Mixnet Proxy Harness; live Nym runs on your own computer)
 - **Video:** planned, not recorded ([plan](docs/demo-video-plan.md))
 - **X post:** draft only, not posted ([draft](docs/submission.md#x-post-draft-thread))
 - **Live Nym report:** [saved run](reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md), 5 runs per mode, all 8 checks passed ([details](docs/live-nym-verification.md))

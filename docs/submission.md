@@ -12,7 +12,7 @@ Nothing here has been submitted, posted or published. Kehinde reviews and submit
 | Link | Status | Needs |
 | --- | --- | --- |
 | Project codebase | https://github.com/kblaq1178/kovo (MIT) | Kehinde pushes the final bundle from Windows. |
-| App website | Not deployed | A host and public URL ([hosting.md](hosting.md)); set `KOVO_PUBLIC_BASE_URL`. |
+| App website | https://kovo-web-production-b1d7bd4b.up.railway.app | Deployed on Railway ([hosting.md](hosting.md)); checked live on 2026-12-28. |
 | X post | Drafted below | Kehinde posts it after the video and website are live. |
 | Video pitch | Planned ([demo-video-plan.md](demo-video-plan.md)) | Recorded on Kehinde's PC with live Nym. |
 
@@ -117,14 +117,14 @@ and hashtags are optional, for Kehinde to decide.
 > SDK, local proxy, CLI, and a four-part routing report you can generate yourself.
 >
 > Code: https://github.com/kblaq1178/kovo
-> Try it: [website link]
+> Try it: https://kovo-web-production-b1d7bd4b.up.railway.app
 
 ## Before submitting (each step needs Kehinde)
 
 1. License: MIT (decided; `LICENSE` is in the repository).
 2. Push to https://github.com/kblaq1178/kovo from Windows; check the repository on GitHub shows only Kehinde's identity.
-3. Choose the host and deploy the website with `KOVO_PUBLIC_BASE_URL`; check the hosted page says
-   **Local Mixnet Proxy Harness** (no Nym client on the host) and shows the saved live run.
+3. Website: deployed on Railway at https://kovo-web-production-b1d7bd4b.up.railway.app. The page says **Local Mixnet Proxy Harness**
+   (no Nym client on the host) and shows the saved live run (checked on 2026-12-28).
 4. Record the video ([demo-video-plan.md](demo-video-plan.md)); check that no direct IP address or key
    is visible.
 5. Post the X thread with the links.

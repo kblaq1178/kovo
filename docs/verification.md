@@ -98,7 +98,7 @@ is piped. The color codes inside "Tests  152 passed" stopped the summary line fr
 `verify.ps1` now turns colors off (`NO_COLOR=1`), strips any color codes from captured output, and
 shows the exit code when a check fails.
 
-## Findings for review (not changed: UI changes need approval)
+## Findings for review
 
 1. **The full harness label is hidden on mobile until a demo runs.** On phones, the sidebar showing
    the transport, both wallets and "Mock chain data" is hidden. The navigation shows the short label
@@ -109,5 +109,13 @@ shows the exit code when a check fails.
    received", matching the report.
 3. **Seller IP in the hosted demo:** the website's own seller can't see the connection's address
    (its routes don't expose it), so without `KOVO_TRUST_PROXY=1` the "IP address the seller saw" row
-   reads "not recorded". `kovo serve-demo` does see it. On a host behind a proxy, decide whether to set `KOVO_TRUST_PROXY=1`
-   (only behind a proxy that sets `X-Forwarded-For`).
+   reads "not recorded". `kovo serve-demo` does see it. **Resolved:** the Railway deployment sets
+   `KOVO_TRUST_PROXY=1`, and the row now shows the address Railway's proxy reports.
+
+Findings 1 and 2 were fixed in commit `f4cf8bc`.
+
+## Live deployment
+
+The website runs on Railway at https://kovo-web-production-b1d7bd4b.up.railway.app. Every check on the live site passed: the harness
+label, the demo in both modes, the lost-connection test, the saved live report files (byte for byte),
+and a fresh harness report. Details: [hosting.md](hosting.md).
