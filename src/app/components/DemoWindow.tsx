@@ -47,10 +47,17 @@ export function DemoWindow() {
   const [tab, setTab] = useState<"cmp" | "tasks" | "lost">("cmp");
   const changes = snapshot ? ROWS.map((d) => snapshot.changes.find((c) => c.detail === d)).filter((c) => !!c) : [];
   const changedCount = changes.filter((c) => c.changed).length;
+  const transportNote = snapshot?.transport.state === "harness" ? "Not Nym; IP not hidden" : snapshot?.transport.state === "live-nym" ? "Services see a Nym exit" : "";
   const state = (ok: boolean, refused: boolean) => (refused ? "Stopped, nothing sent" : ok ? "Done" : "Failed");
 
   return (
     <div className="window" aria-busy={demoPhase === "running"}>
+      {/* Mobile only: the transport label, which the hidden sidebar shows on desktop. */}
+      <p className="transport-strip">
+        <b>{snapshot?.transport.label ?? "Checking the connection…"}</b>
+        {transportNote && <span>{transportNote}</span>}
+        {snapshot?.mockChainData && <span>Mock chain data: test setup, not BNB Chain</span>}
+      </p>
       <div className="side" role="tablist" aria-label="Demo views">
         <div className="brand"><DotArt rows={logoRows()} pitch={3} r={1.2} /></div>
         <button role="tab" aria-selected={tab === "cmp"} onClick={() => setTab("cmp")}>What changed <span className="muted">{snapshot ? changedCount : ""}</span></button>
@@ -59,7 +66,7 @@ export function DemoWindow() {
         <div className="meta">
           <b>{snapshot ? short(snapshot.identity) : "…"}</b>Public identity (ERC-8004)<br /><br />
           <b>{snapshot ? short(snapshot.kovo.wallet) : "…"}</b>Spending wallet this session (ERC-5564)<br /><br />
-          <b>{snapshot?.transport.label ?? "…"}</b>{snapshot?.transport.state === "harness" ? "Not Nym; IP not hidden" : snapshot?.transport.state === "live-nym" ? "Services see a Nym exit" : ""}
+          <b>{snapshot?.transport.label ?? "…"}</b>{transportNote}
           {snapshot?.mockChainData && <><br /><br /><b>Mock chain data</b>Test setup, not BNB Chain</>}
         </div>
       </div>
@@ -73,9 +80,9 @@ export function DemoWindow() {
                 {!snapshot && <tr><td colSpan={3}>Running the three tasks without and with Kovo…</td></tr>}
                 {changes.map((c) => (
                   <tr key={c.detail}>
-                    <td>{c.detail[0]!.toUpperCase() + c.detail.slice(1)}</td>
-                    <td>{shortIfAddress(c.withoutKovo)}</td>
-                    <td>{c.changed && <i className="kmark" aria-label="changed" />}{shortIfAddress(c.withKovo)}</td>
+                    <td>{detailLabel(c.detail)}</td>
+                    <td><Value v={shortIfAddress(c.withoutKovo)} /></td>
+                    <td>{c.changed && <i className="kmark" aria-label="changed" />}<Value v={shortIfAddress(c.withKovo)} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -116,4 +123,15 @@ export function DemoWindow() {
       </div>
     </div>
   );
+}
+
+/** Row labels in plain words; the report keeps the field names (resource_url). */
+function detailLabel(detail: string): string {
+  if (detail.startsWith("resource_url ")) return `Resource URL ${detail.slice("resource_url ".length)}`;
+  return detail[0]!.toUpperCase() + detail.slice(1);
+}
+
+/** A table value; a long token with no spaces (a URL or address) may break anywhere. */
+function Value({ v }: { v: string }) {
+  return /\S{16,}/.test(v) ? <span className="long">{v}</span> : <>{v}</>;
 }
