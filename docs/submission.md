@@ -11,7 +11,7 @@ Nothing here has been submitted, posted or published. Kehinde reviews and submit
 
 | Link | Status | Needs |
 | --- | --- | --- |
-| Project codebase | Not pushed | Kehinde's approval to push, and a license decision (open). |
+| Project codebase | https://github.com/kblaq1178/kovo (MIT) | Kehinde pushes the final bundle from Windows. |
 | App website | Not deployed | A host and public URL ([hosting.md](hosting.md)); set `KOVO_PUBLIC_BASE_URL`. |
 | X post | Drafted below | Kehinde posts it after the video and website are live. |
 | Video pitch | Planned ([demo-video-plan.md](demo-video-plan.md)) | Recorded on Kehinde's PC with live Nym. |
@@ -116,13 +116,13 @@ and hashtags are optional, for Kehinde to decide.
 >
 > SDK, local proxy, CLI, and a four-part routing report you can generate yourself.
 >
-> Code: [repo link]
+> Code: https://github.com/kblaq1178/kovo
 > Try it: [website link]
 
 ## Before submitting (each step needs Kehinde)
 
-1. Decide the license (open decision).
-2. Approve pushing to GitHub; check the repository on GitHub shows only Kehinde's identity.
+1. License: MIT (decided; `LICENSE` is in the repository).
+2. Push to https://github.com/kblaq1178/kovo from Windows; check the repository on GitHub shows only Kehinde's identity.
 3. Choose the host and deploy the website with `KOVO_PUBLIC_BASE_URL`; check the hosted page says
    **Local Mixnet Proxy Harness** (no Nym client on the host) and shows the saved live run.
 4. Record the video ([demo-video-plan.md](demo-video-plan.md)); check that no direct IP address or key

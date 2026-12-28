@@ -14,7 +14,11 @@
     "example": "tsx examples/sdk-agent.ts",
     "example:proxy": "tsx examples/proxy-agent.ts"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kblaq1178/kovo.git"
+  },
   "dependencies": {
     "@fontsource/familjen-grotesk": "^6.0.1",
     "@fontsource/jetbrains-mono": "^6.0.1",

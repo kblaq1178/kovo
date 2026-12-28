@@ -10,7 +10,8 @@ Kovo is a privacy proxy for AI agents on BNB Chain. Point an agent at Kovo, and 
 - **X post:** draft only, not posted ([draft](docs/submission.md#x-post-draft-thread))
 - **Live Nym report:** [saved run](reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md), 5 runs per mode, all 8 checks passed ([details](docs/live-nym-verification.md))
 - **Final verification:** 50 of 50 checks against the acceptance criteria ([docs/verification.md](docs/verification.md); rerun with `scripts\verify.ps1`)
-- **License:** not chosen yet
+- **Code:** https://github.com/kblaq1178/kovo
+- **License:** [MIT](LICENSE)
 
 ## The problem
 
@@ -26,6 +27,12 @@ Protecting only one of these leaves the others open. Kovo protects all three on 
 
 Windows PowerShell (Node.js 22):
 
+```powershell
+git clone https://github.com/kblaq1178/kovo.git
+```
+```powershell
+cd kovo
+```
 ```powershell
 npm install
 ```
@@ -115,6 +122,12 @@ With live Nym, the services your agent contacts see a Nym exit instead of your I
 Requirements: Node.js 22, npm, and WSL2 (Ubuntu) for the Nym client. Full guide: [docs/windows.md](docs/windows.md).
 
 ```powershell
+git clone https://github.com/kblaq1178/kovo.git
+```
+```powershell
+cd kovo
+```
+```powershell
 npm install
 ```
 ```powershell
@@ -141,6 +154,12 @@ npm run kovo -- run
 
 ### Linux and macOS
 
+```bash
+git clone https://github.com/kblaq1178/kovo.git
+```
+```bash
+cd kovo
+```
 ```bash
 npm install
 ```
@@ -254,3 +273,7 @@ tests/
 - Kovo cannot protect against a compromised operator machine.
 - In this demo, payments are signed but not settled, trades are signed dry runs, and Privacy Pools funding is simulated.
 - The ERC-8004 identity is not registered on-chain in the demo.
+
+## License
+
+MIT. Copyright (c) 2026 Kehinde Areo. See [LICENSE](LICENSE).

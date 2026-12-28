@@ -18,6 +18,11 @@ param(
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $OutputEncoding = [Text.Encoding]::UTF8
+# No color codes in captured output: on Windows, Node color libraries turn colors on even when
+# output is piped, which breaks matching lines such as "Tests  152 passed".
+$env:NO_COLOR = '1'
+$env:FORCE_COLOR = ''
+$ansi = [string][char]27 + '\[[0-9;]*[A-Za-z]'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $onWindows = $env:OS -eq 'Windows_NT'
@@ -38,7 +43,7 @@ function Save([string]$Name, [string]$Text) { [IO.File]::WriteAllText((Join-Path
 function Run([string]$Label, [string]$Exe, [string[]]$CmdArgs) {
   $out = & $Exe @CmdArgs 2>&1 | ForEach-Object { "$_" }
   $code = $LASTEXITCODE
-  $text = $out -join "`n"
+  $text = ($out -join "`n") -replace $ansi, ''
   Save "$Label.log" $text
   return [pscustomobject]@{ Code = $code; Text = $text }
 }
@@ -109,7 +114,11 @@ $r = Run 'typecheck' 'npm' @('run', 'typecheck')
 Check '1' 'npm run typecheck' ($r.Code -eq 0) "exit $($r.Code)"
 $r = Run 'test' 'npm' @('test')
 $m = [regex]::Match($r.Text, 'Tests\s+(\d+) passed(?: \((\d+)\))?')
-Check '1' 'npm test' (($r.Code -eq 0) -and $m.Success) ($m.Value -replace '\s+', ' ')
+$failedTests = [regex]::Match($r.Text, 'Tests\s+(\d+) failed')
+if ($m.Success) { $detail = ($m.Value -replace '\s+', ' ') } else { $detail = 'no test summary found' }
+if ($failedTests.Success) { $detail = ($failedTests.Value -replace '\s+', ' ') + '; ' + $detail }
+if ($r.Code -ne 0) { $detail += "; exit $($r.Code) (see test.log)" }
+Check '1' 'npm test' (($r.Code -eq 0) -and $m.Success -and (-not $failedTests.Success)) $detail
 $r = Run 'build' 'npm' @('run', 'build')
 Check '1' 'npm run build' ($r.Code -eq 0) "exit $($r.Code)"
 $ci = Get-Content -Raw (Join-Path (Join-Path (Join-Path $root '.github') 'workflows') 'ci.yml')

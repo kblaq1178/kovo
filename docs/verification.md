@@ -90,6 +90,14 @@ scripts, now fixed:
 4. **Key-like value search:** Windows PowerShell 5.1 dropped the double quotes inside the
    `git grep` pattern; the pattern is now passed to git in a file.
 
+### Second Windows run
+
+All 15 test files and all 152 tests passed, and the other 49 checks passed. `verify.ps1` still
+reported `npm test` as failed: on Windows, Node's color libraries turn colors on even when output
+is piped. The color codes inside "Tests  152 passed" stopped the summary line from matching.
+`verify.ps1` now turns colors off (`NO_COLOR=1`), strips any color codes from captured output, and
+shows the exit code when a check fails.
+
 ## Findings for review (not changed: UI changes need approval)
 
 1. **The full harness label is hidden on mobile until a demo runs.** On phones, the sidebar showing
