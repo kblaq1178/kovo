@@ -324,6 +324,8 @@ export function createKovoClient(options: KovoClientOptions = {}): KovoClient {
     async runProofHarness(opts = {}) {
       // The sponsor key is checked like every other key: the report must not contain it.
       if (sponsor) opts.collectSecrets?.push(sponsor.secretForLeakCheck);
+      // The seller's MAC key derives every commitment salt: no report may contain it either.
+      if (config.challengeMacKey) opts.collectSecrets?.push(new TextEncoder().encode(config.challengeMacKey));
       const k = await resolveKovo();
       const r = await resolved!;
       return runProof({

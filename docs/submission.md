@@ -51,7 +51,7 @@ stops every request instead of sending it directly.
 > the seller received no payment details; and each run paid and signed with its own new wallet.
 >
 > Kovo ships as a TypeScript SDK, a local HTTP proxy that any language can use, a CLI, and two example
-> agents, with 192 automated tests and CI on Ubuntu and Windows.
+> agents, with 200 automated tests and CI on Ubuntu and Windows.
 >
 > Honest limits: transactions on BNB Chain stay public; Nym adds seconds per request; payments are
 > signed but not settled. In the hosted demo, the PancakeSwap trade is a signed dry run, submitted to
@@ -72,7 +72,7 @@ BEP-322.
 | --- | --- |
 | Network-flow coverage (30%) | All three agent flows (paid data, BSC RPC reads, trade submission) plus the per-flow IP check go through `socks5h://` to the Nym client. Kovo-mode requests fail closed; direct requests and local DNS lookups are blocked and counted. Every clearnet exception is listed with its reason. |
 | Routing report (25%) | The four-part report from `npm run proof` and the website, in Markdown and JSON, with the saved live Nym run in `reports/live-nym/`. |
-| End-to-end on BNB Chain (25%) | Both modes work end to end; identity and spending wallets; SDK, local proxy, CLI, two example agents; 192 automated tests; CI on Ubuntu and Windows. |
+| End-to-end on BNB Chain (25%) | Both modes work end to end; identity and spending wallets; SDK, local proxy, CLI, two example agents; 200 automated tests; CI on Ubuntu and Windows. |
 | Use of the BNB stack (20%) | ERC-8004 identity reads, ERC-5564 stealth spending wallet, x402/B402 payment authorization, BSC JSON-RPC (mainnet and testnet), PancakeSwap V2 trade with BEP-322 private submission (dry run). |
 
 ## Results from the saved live Nym run

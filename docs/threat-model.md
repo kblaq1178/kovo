@@ -86,6 +86,16 @@ headers. On chain, the payment itself is public:
   cannot test known paths such as `/api/v1/alpha`. The payer has the salt from the challenge, and
   the seller recomputes it to check the commitment. Off chain, `resource_url`, `description` and
   `reason` are still never sent.
+- **Where the salt travels:** only from the seller to the buyer, in the buyer's own 402 response
+  (each request gets its own nonce, so its own salt), and back to the seller in the buyer's
+  `X-Payment` header. The agent uses it while paying and does not keep it: its recorded challenge,
+  CLI output (including `--json`), SDK and local-proxy results, reports, and the website's data
+  all omit it, and the report writer refuses any file that contains it. Tests search every one of
+  these outputs, and the on-chain calldata and logs, for every salt the seller issued.
+- **The seller's MAC key** derives every salt, so it must stay secret: it lives in a JS-private
+  field of the seller, is never serialized with the config, and `KOVO_CHALLENGE_MAC_KEY`, when set,
+  must be a random secret of at least 32 characters. Without it, each seller process makes a
+  random key.
 - **Every transaction goes through the transport:** the payment and the receipt polling go through
   Kovo's transport, so they stop when Nym is down. The seller reads the receipt over its own
   connection.

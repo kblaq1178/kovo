@@ -591,6 +591,7 @@ export async function runProofHarness(o: RunProofOptions): Promise<ProofReport> 
         kovo: o.kovo,
         urls: o.urls,
         onSession: (s) => o.collectSecrets?.push(s.spendingPrivateKey),
+        onSecret: (b) => o.collectSecrets?.push(b),
         ...(o.swapParams ? { swapParams: o.swapParams } : {}),
         ...(o.live ? { live: o.live } : {}),
         ...(o.x402Settlement ? { x402Settlement: o.x402Settlement } : {}),

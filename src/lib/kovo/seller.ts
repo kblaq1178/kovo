@@ -167,10 +167,13 @@ export function sellerOnchain(c: { x402SettlementAddress?: Address; x402Recipien
 export class AlphaSeller {
   readonly recipient: Address;
   readonly trustProxy: boolean;
-  private macKey: Uint8Array;
+  // JS-private: the key from which every challenge MAC, and so every commitment salt, is derived.
+  // It never leaves this object and is not serialized with it.
+  #macKey: Uint8Array;
   private ttl: number;
   private now: () => number;
-  private issued = new Map<string, { challenge: PaymentChallenge; obs: SellerObservation }>();
+  // Issued challenges hold on-chain offer MACs (commitment salts): JS-private too.
+  #issued = new Map<string, { challenge: PaymentChallenge; obs: SellerObservation }>();
   private used = new Set<string>();
   readonly observations: SellerObservation[] = [];
   readonly onchain: (Required<Pick<SellerOnchainOptions, "settlementContract" | "rpcUrl" | "recipient" | "priceWei">> & SellerOnchainOptions) | null;
@@ -179,7 +182,7 @@ export class AlphaSeller {
   constructor(opts: SellerOptions = {}) {
     this.recipient = opts.recipient ?? demoSellerAddress();
     this.trustProxy = opts.trustProxy === true;
-    this.macKey =
+    this.#macKey =
       opts.macKey === undefined ? randomBytes(32) : typeof opts.macKey === "string" ? utf8ToBytes(opts.macKey) : opts.macKey;
     this.ttl = opts.ttlSeconds ?? 120;
     this.now = opts.now ?? (() => Date.now());
@@ -191,7 +194,7 @@ export class AlphaSeller {
   private onchainOffer(nonce: Hex, expiry: number, resource: string): OnchainOffer | undefined {
     if (!this.onchain) return undefined;
     const t = onchainTerms({ recipient: this.onchain.recipient, amount: this.onchain.priceWei.toString() }, nonce, expiry, resource);
-    return { chainId: 97, token: NATIVE_TOKEN, amount: t.amount, recipient: t.recipient, settlementContract: this.onchain.settlementContract, mac: onchainMac(this.macKey, t, this.onchain.settlementContract) };
+    return { chainId: 97, token: NATIVE_TOKEN, amount: t.amount, recipient: t.recipient, settlementContract: this.onchain.settlementContract, mac: onchainMac(this.#macKey, t, this.onchain.settlementContract) };
   }
 
   /** The seller's own read of a receipt on BSC Testnet (with a few retries for a lagging node). */
@@ -229,7 +232,7 @@ export class AlphaSeller {
     const expiry = Math.floor(this.now() / 1000) + this.ttl;
     const t = this.terms(nonce, expiry, resource);
     const onchain = this.onchainOffer(nonce, expiry, resource);
-    return { scheme: X402_SCHEME, ...t, description: ALPHA_DESCRIPTION, reason: ALPHA_REASON, mac: challengeMac(this.macKey, t), ...(onchain ? { onchain } : {}) };
+    return { scheme: X402_SCHEME, ...t, description: ALPHA_DESCRIPTION, reason: ALPHA_REASON, mac: challengeMac(this.#macKey, t), ...(onchain ? { onchain } : {}) };
   }
 
   private observe(req: SimpleRequest, prior?: SellerObservation): SellerObservation {
@@ -290,7 +293,7 @@ export class AlphaSeller {
       const obs = this.observe(req);
       obs.nonce = challenge.nonce;
       obs.http402Issued = true;
-      this.issued.set(challenge.nonce, { challenge, obs: this.record(obs) });
+      this.#issued.set(challenge.nonce, { challenge, obs: this.record(obs) });
       const enc = encodeHeaderJson(challenge);
       return this.json(402, { error: "payment-required", challenge, observationId: obs.id, forwardedHeaders: this.forwardedHeaders }, {
         "x-payment-required": enc,
@@ -313,7 +316,7 @@ export class AlphaSeller {
       return reject("malformed-authorization");
     }
 
-    const stored = this.issued.get(auth.nonce);
+    const stored = this.#issued.get(auth.nonce);
     const prior = stored?.obs;
     const fields = Object.keys(auth);
     const obsBase = (o: SellerObservation): SellerObservation => ({
@@ -338,7 +341,7 @@ export class AlphaSeller {
 
     // Only a challenge this seller issued: stored, or reconstructed from policy and checked by MAC.
     const terms = txHash ? onchainTerms({ recipient: this.onchain!.recipient, amount: this.onchain!.priceWei.toString() }, auth.nonce, auth.expiry, resource) : this.terms(auth.nonce, auth.expiry, resource);
-    const expectedMac = txHash ? onchainMac(this.macKey, terms, this.onchain!.settlementContract) : challengeMac(this.macKey, terms);
+    const expectedMac = txHash ? onchainMac(this.#macKey, terms, this.onchain!.settlementContract) : challengeMac(this.#macKey, terms);
     if (auth.mac.toLowerCase() !== expectedMac.toLowerCase()) return fail(stored ? "tampered-terms" : "unknown-challenge");
     if (stored && (stored.challenge.expiry !== auth.expiry || stored.challenge.resource !== resource)) return fail("tampered-terms");
     if (auth.expiry * 1000 <= this.now()) return fail("expired");
@@ -371,7 +374,7 @@ export class AlphaSeller {
     }
 
     this.used.add(auth.nonce.toLowerCase());
-    this.issued.delete(auth.nonce);
+    this.#issued.delete(auth.nonce);
     const obs = this.record({ ...obsBase(this.observe(req, prior)), receiptVerified: true });
     const receipt: PaymentReceipt = {
       receiptId: `rcpt_${Buffer.from(randomBytes(8)).toString("hex")}`,

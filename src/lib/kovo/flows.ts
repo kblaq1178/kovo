@@ -26,7 +26,7 @@ import {
   type Route,
 } from "./transport/index";
 import { CONTRACTS } from "./config";
-import { encodeFunctionData, getAddress, type Hex } from "viem";
+import { encodeFunctionData, getAddress, hexToBytes, type Hex } from "viem";
 import { ERC8004_IDENTITY_ABI } from "./onchain";
 
 export interface FlowUrls {
@@ -61,6 +61,8 @@ export interface FlowContext {
   live?: FlowLiveTx;
   /** A KovoX402Settlement on BSC Testnet: with `live`, Flow 1 settles its payment on chain. */
   x402Settlement?: Address;
+  /** Receives secrets used in the run (the commitment salt), so a report writer can refuse files containing them. */
+  onSecret?: (secret: Uint8Array) => void;
   /** The session's one top-up and announcement, shared by Flow 1 and Flow 3 (set on first use). */
   liveSetup?: Promise<LiveSetupRecords>;
 }
@@ -97,7 +99,7 @@ export async function paidDataFlow(c: FlowContext): Promise<PaidDataResult> {
   assertReachableByExit(c.transport, c.urls.alphaUrl);
   const live = liveFor(c);
   const onchain = live && c.x402Settlement
-    ? { rpc: rpcCtx(c, "paid-data"), rpcUrl: c.urls.testnetRpcUrl, settlementContract: c.x402Settlement, ensureFunded: () => ensureLiveSetup(c, "paid-data"), ...(live.tx ? { tx: live.tx } : {}) }
+    ? { rpc: rpcCtx(c, "paid-data"), rpcUrl: c.urls.testnetRpcUrl, settlementContract: c.x402Settlement, ensureFunded: () => ensureLiveSetup(c, "paid-data"), ...(live.tx ? { tx: live.tx } : {}), ...(c.onSecret ? { onSalt: (s: Hex) => c.onSecret!(hexToBytes(s)) } : {}) }
     : undefined;
   return runPaidDataFlow({ transport: c.transport, session: c.session }, { alphaUrl: c.urls.alphaUrl, ...(onchain ? { onchain } : {}) });
 }
@@ -294,6 +296,8 @@ export async function runComparison(opts: {
   live?: FlowLiveTx;
   /** With `live`: settle the With-Kovo x402 payment on chain through this KovoX402Settlement. */
   x402Settlement?: Address;
+  /** Receives secrets used in the run (the commitment salt), for a report writer's leak check. */
+  onSecret?: (secret: Uint8Array) => void;
 }) {
   const directSession = createSession({ mode: "direct", identity: opts.identity });
   const kovoSession = createSession({ mode: "kovo", identity: opts.identity, sessionLabel: opts.sessionLabel });
@@ -312,6 +316,7 @@ export async function runComparison(opts: {
     swapParams: opts.swapParams,
     ...(opts.live ? { live: opts.live } : {}),
     ...(opts.x402Settlement ? { x402Settlement: opts.x402Settlement } : {}),
+    ...(opts.onSecret ? { onSecret: opts.onSecret } : {}),
   });
   return { direct: directRun, kovo: kovoRun, changes: compareRuns(directRun, kovoRun) };
 }

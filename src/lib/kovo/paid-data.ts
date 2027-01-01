@@ -17,6 +17,7 @@ import {
   decodeHeaderJson,
   encodeHeaderJson,
   signPayment,
+  type OnchainOffer,
   type PaymentAuthorization,
   type PaymentChallenge,
 } from "./x402";
@@ -30,7 +31,11 @@ export interface PaidDataResult {
   http402: boolean;
   scheme: string | null;
   payer: Address;
-  challenge: PaymentChallenge | null;
+  /**
+   * The seller's challenge, for the record. Its on-chain offer is kept without its MAC: that MAC is
+   * the salt of the on-chain resource commitment, used only while paying and never stored or output.
+   */
+  challenge: PublicChallenge | null;
   authorizationFieldsSent: string[];
   removedHeaders: string[];
   receipt: PaymentReceipt | null;
@@ -44,6 +49,15 @@ export interface PaidDataResult {
   settlement: TxRecord | null;
 }
 
+/** A challenge as the agent records it: the on-chain offer without its MAC (the commitment salt). */
+export type PublicChallenge = Omit<PaymentChallenge, "onchain"> & { onchain?: Omit<OnchainOffer, "mac"> };
+
+export function publicChallenge(c: PaymentChallenge): PublicChallenge {
+  if (!c.onchain) return c;
+  const { mac: _salt, ...offer } = c.onchain;
+  return { ...c, onchain: offer };
+}
+
 /** On-chain settlement for a live With-Kovo run: where to pay, and how to fund the wallet first. */
 export interface PaidDataOnchain {
   rpc: RpcContext;
@@ -55,6 +69,8 @@ export interface PaidDataOnchain {
   ensureFunded: () => Promise<unknown>;
   /** The agent's cap per on-chain payment (wei). Default 0.001 tBNB. */
   maxWei?: bigint;
+  /** Receives the commitment salt, only so a report writer can refuse any file that contains it. */
+  onSalt?: (salt: Hex) => void;
   tx?: Parameters<typeof payOnChain>[4];
 }
 
@@ -131,7 +147,7 @@ export async function runPaidDataFlow(
   result.http402 = true;
   const header = first.headers["x-payment-required"] ?? first.headers["payment-required"];
   const challenge = header ? decodeHeaderJson<PaymentChallenge>(header) : (JSON.parse(first.body) as { challenge: PaymentChallenge }).challenge;
-  result.challenge = challenge;
+  result.challenge = publicChallenge(challenge);
   result.scheme = challenge.scheme;
 
   const invalid = validateChallenge(challenge, opts.alphaUrl, opts.maxAmount ?? 10n ** 18n, opts.nowMs ?? Date.now());
@@ -152,6 +168,7 @@ export async function runPaidDataFlow(
   const terms = onchain ? onchainTerms(challenge.onchain!, challenge.nonce, challenge.expiry, challenge.resource) : challenge;
   const signature = await signPayment(session.spendingAccount, terms);
   if (onchain) {
+    onchain.onSalt?.(challenge.onchain!.mac);
     try {
       await onchain.ensureFunded();
       result.settlement = await payOnChain(onchain.rpc, onchain.rpcUrl, session.spendingAccount, {

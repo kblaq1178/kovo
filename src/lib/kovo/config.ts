@@ -23,6 +23,7 @@ export interface KovoConfig {
   bep322Url?: string;
   baseUrl: string;
   port: number;
+  /** The seller's MAC key (KOVO_CHALLENGE_MAC_KEY). Non-enumerable: never serialized with the config. */
   challengeMacKey?: string;
   bep322Live: boolean;
   /** Demo seller and simulator trust X-Forwarded-For (only behind a tunnel or hosting proxy). */
@@ -106,6 +107,11 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
   if (rawKey !== undefined && !KEY_FORMAT.test(rawKey)) {
     throw new KovoConfigError("BSC_TESTNET_PRIVATE_KEY is set but is not a 32-byte hex private key (64 hex characters, optionally with 0x).");
   }
+  // The seller's MAC key derives every commitment salt: a short, guessable value would let anyone recompute them.
+  const macKey = str(env, "KOVO_CHALLENGE_MAC_KEY");
+  if (macKey !== undefined && macKey.length < 32) {
+    throw new KovoConfigError("KOVO_CHALLENGE_MAC_KEY is too short: use a random secret of at least 32 characters, or leave it unset for a random key per process.");
+  }
   if (liveTx && chain !== "bsc-testnet") {
     throw new KovoConfigError("KOVO_LIVE_TX=1 broadcasts real transactions on BSC Testnet only. Set KOVO_CHAIN=bsc-testnet, or KOVO_LIVE_TX=0 for a mainnet dry run.");
   }
@@ -114,7 +120,7 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
       "KOVO_LIVE_TX=1 needs a funded BSC Testnet key: set BSC_TESTNET_PRIVATE_KEY in .env (a testnet-only wallet holding some tBNB from a faucet). It tops up each fresh spending wallet and pays the identity's registration gas. Set KOVO_LIVE_TX=0 for the dry run.",
     );
   }
-  return {
+  const config: KovoConfig = {
     nymSocks5Url: str(env, "NYM_SOCKS5_URL") ?? "socks5h://127.0.0.1:1080",
     transport: parseTransport(str(env, "KOVO_TRANSPORT")),
     requireLiveNym: flag(env, "KOVO_REQUIRE_LIVE_NYM"),
@@ -129,7 +135,6 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     bep322Url: str(env, "KOVO_BEP322_URL"),
     baseUrl: str(env, "KOVO_BASE_URL") ?? "http://127.0.0.1:3000",
     port: Number(str(env, "PORT") ?? 3000),
-    challengeMacKey: str(env, "KOVO_CHALLENGE_MAC_KEY"),
     bep322Live: flag(env, "KOVO_BEP322_LIVE"),
     trustProxy: flag(env, "KOVO_TRUST_PROXY"),
     bep322RpcUrl: str(env, "BEP322_RPC_URL") ?? "https://rpc.48.club",
@@ -145,6 +150,9 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     ...(settlement ? { x402SettlementAddress: settlement } : {}),
     ...(parseAddress(env, "KOVO_X402_RECIPIENT") ? { x402Recipient: parseAddress(env, "KOVO_X402_RECIPIENT")! } : {}),
   };
+  // Kept off the enumerable fields, so serializing or spreading the config never includes it.
+  if (macKey !== undefined) Object.defineProperty(config, "challengeMacKey", { value: macKey, enumerable: false });
+  return config;
 }
 
 /** The testnet sponsor (funding and gas) signer, with the key kept out of every enumerable field. */

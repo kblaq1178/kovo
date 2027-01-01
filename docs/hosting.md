@@ -26,7 +26,7 @@ seller and simulator state in memory, and report generation runs in the backgrou
 | `KOVO_PUBLIC_BASE_URL` | `https://kovo-web-production-b1d7bd4b.up.railway.app` | Flows 1 and 3 call the demo seller and simulator at this address. Forwarded host headers are never trusted. |
 | `KOVO_TRUST_PROXY` | `1` | Railway's proxy sets `X-Forwarded-For`. The demo seller and simulator take the caller IP from it and don't count it as a header the agent sent. |
 | `NEXT_TELEMETRY_DISABLED` | `1` | The server sends no Next.js usage data. |
-| `KOVO_CHALLENGE_MAC_KEY` | optional; not set | Without it, the seller makes a random key each time it starts, so a payment challenge stays valid until the next restart. That's fine for one instance. To keep challenges valid across restarts, set a random secret in Railway's dashboard. |
+| `KOVO_CHALLENGE_MAC_KEY` | optional; not set | Without it, the seller makes a random key each time it starts, so a payment challenge stays valid until the next restart. That's fine for one instance. To keep challenges valid across restarts, set a random secret of at least 32 characters in Railway's dashboard. It also derives the on-chain commitment salts, so it must stay secret. |
 
 The demo identity file lives in `KOVO_DATA_DIR` (default `data/`). The service has no permanent
 disk, so a new demo identity wallet is created after each redeploy. That's a test wallet only, and it
