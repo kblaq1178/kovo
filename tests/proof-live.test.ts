@@ -18,7 +18,7 @@ import { killSwitchFlows } from "../src/lib/kovo/flows";
 import { startEcho, startMockBsc, type MockBsc } from "./helpers/mock-bsc";
 
 const identity = identityFromPrivateKey(fromHex(`0x${"9e".repeat(32)}`));
-const HOME4 = "102.89.34.17", HOME6a = "2a02:c7c:1234::10", HOME6b = "2a02:c7c:1234::11";
+const HOME4 = "203.0.113.17", HOME6a = "2a02:c7c:1234::10", HOME6b = "2a02:c7c:1234::11";
 const EXIT4 = "141.227.135.132", EXIT6 = "2001:41d0:ab04::4:0:79";
 let demo: DemoServer, bsc: MockBsc, echo: Awaited<ReturnType<typeof startEcho>>, harness: LocalMixnetHarness, urls: FlowUrls;
 let base: ProofInput["comparisons"];

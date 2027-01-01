@@ -221,7 +221,7 @@ export const MASKED_IP = "operator-ip-masked";
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Matches the address only as a whole token, so "1.2.3.4" never touches "21.2.3.45". */
 // A "." next to the address belongs to a longer address only when a digit is on its other side,
-// so "…instead of 102.89.34.17." (end of a sentence) is still matched.
+// so "…instead of 203.0.113.17." (end of a sentence) is still matched.
 const ipToken = (ip: string) => new RegExp(`(?<![0-9A-Fa-f:]|\\d\\.)${escapeRe(ip)}(?![0-9A-Fa-f:]|\\.\\d)`, "g");
 
 /** Fully replaces every occurrence of the given IP addresses. */

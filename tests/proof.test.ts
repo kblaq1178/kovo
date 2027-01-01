@@ -259,16 +259,16 @@ describe("writing reports", () => {
     // Whole-token matching: a masked 1.2.3.4 must not touch 21.2.3.45 or 1.2.3.45.
     expect(redactIps("a 1.2.3.4 b 21.2.3.45 c 1.2.3.45 d (1.2.3.4)", ["1.2.3.4"])).toBe(`a ${MASKED_IP} b 21.2.3.45 c 1.2.3.45 d (${MASKED_IP})`);
     expect(redactIps("v6 2001:db8::5 and 2001:db8::55", ["2001:db8::5"])).toBe(`v6 ${MASKED_IP} and 2001:db8::55`);
-    expect(containsIp("x 102.89.34.17,", ["102.89.34.17"])).toBe(true);
+    expect(containsIp("x 203.0.113.17,", ["203.0.113.17"])).toBe(true);
     // End of a sentence, and in JSON quotes: still found and masked.
-    expect(redactIps("seen 102.89.34.17. Then \"102.89.34.17\"", ["102.89.34.17"])).toBe(`seen ${MASKED_IP}. Then "${MASKED_IP}"`);
-    expect(redactIps("102.89.34.170 and 9.102.89.34.17", ["102.89.34.17"])).toBe("102.89.34.170 and 9.102.89.34.17");
+    expect(redactIps("seen 203.0.113.17. Then \"203.0.113.17\"", ["203.0.113.17"])).toBe(`seen ${MASKED_IP}. Then "${MASKED_IP}"`);
+    expect(redactIps("203.0.113.170 and 9.203.0.113.17", ["203.0.113.17"])).toBe("203.0.113.170 and 9.203.0.113.17");
     expect(listIps("from 198.51.100.73 and 127.0.0.1 and 2001:db8:1::7")).toEqual(["198.51.100.73", "127.0.0.1", "2001:db8:1::7"]);
     expect(listIps("generated 2026-12-27T20:14:31.361Z, block 0x2e1a3b0")).toEqual([]);
-    expect(listIps("services see 198.51.100.73 instead of 102.89.34.17.")).toEqual(["198.51.100.73", "102.89.34.17"]);
+    expect(listIps("services see 198.51.100.73 instead of 203.0.113.17.")).toEqual(["198.51.100.73", "203.0.113.17"]);
     expect(listIps("full 2001:0db8:0000:0000:0000:ff00:0042:8329.")).toEqual(["2001:0db8:0000:0000:0000:ff00:0042:8329"]);
 
-    const home = "102.89.34.17", homeV6 = "2001:db8:aa::17", exit = "198.51.100.73";
+    const home = "203.0.113.17", homeV6 = "2001:db8:aa::17", exit = "198.51.100.73";
     const live: ProofReport = {
       ...report,
       chainData: { ...report.chainData, source: "live", mockData: false },
