@@ -50,6 +50,6 @@
 | Criterion | Where to look |
 | --- | --- |
 | Network-flow coverage | Report Part 1; `src/lib/kovo/transport/` (socks5h only, fail closed, direct-egress guard, local-DNS trap) |
-| Routing report | `reports/live-nym/` (live run), `npm run proof`, the website's report |
+| Routing report | `reports/live-nym/` (live run), `reports/live-nym-settlement/` (live run with real settlement), `npm run proof`, the website's report |
 | End-to-end on BNB Chain | `npm run kovo -- run`, the website demo, `npm test` (202 tests) |
 | BNB stack | ERC-8004 identity reads, ERC-5564 spending wallet, x402/B402 seller, BSC JSON-RPC, PancakeSwap V2 + BEP-322 dry run |

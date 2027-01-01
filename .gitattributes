@@ -5,3 +5,4 @@
 # The saved live Nym reports are committed exactly as approved: never convert their line endings,
 # so a Windows checkout has the same bytes (and the website serves the same bytes).
 reports/live-nym/** -text
+reports/live-nym-settlement/** -text

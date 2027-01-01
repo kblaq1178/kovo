@@ -174,3 +174,45 @@ fail-closed behaviour is pending review; it is not implemented.
 direct comparison also queried `api6.ipify.org` for IPv6 (it found no direct IPv6 address). Like the
 IPv4 echo, it carries no agent traffic. Reports generated after this run list both echo hosts in that
 table; the saved report above is kept unchanged.
+
+## Results with real settlement on BSC Testnet
+
+Recorded on 2027-01-01 (UTC) on Kehinde's Windows PC, the same setup as above, at commit `1a59022`,
+with `live-nym-run.ps1 -LiveTx -Samples 3 -TestnetRpcUrl https://bsc-testnet.bnbchain.org`. The
+settlement contract is `KovoX402Settlement` at `0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA`.
+Committed unchanged:
+
+- [`reports/live-nym-settlement/kovo-proof-live-nym-2027-01-01T08-25-29-348Z.md`](../reports/live-nym-settlement/kovo-proof-live-nym-2027-01-01T08-25-29-348Z.md)
+- [`reports/live-nym-settlement/kovo-proof-live-nym-2027-01-01T08-25-29-348Z.json`](../reports/live-nym-settlement/kovo-proof-live-nym-2027-01-01T08-25-29-348Z.json)
+
+**All 10 checks passed.** That's the 8 above, plus "Trade broadcast and mined on BSC Testnet" and
+"Payment settled on BSC Testnet", for all 3 runs. Each run used its own fresh stealth wallet, which
+the sponsor funded (0.002 tBNB) and the ERC-5564 Announcer announced. That wallet then paid the
+seller 0.0001 tBNB through `KovoX402Settlement.pay` and swapped 0.0005 tBNB on PancakeSwap V2. Each
+`PaymentSettled` log matches its payer, recipient and amount. The seller checked the receipt before
+serving, and the resource commitment is salted, so it can't be rebuilt from public data. All 8
+transaction hashes in the report were checked on chain: each is a mined BSC Testnet transaction
+(status 1).
+
+**Routing.** All three flows went through the mixnet, with 130 Kovo-mode requests through the proxy,
+0 local DNS lookups and 0 direct requests. The lost-connection test refused 3/3, with 0 direct
+fallbacks. The clearnet exceptions are all outside the agent: the operator's direct IP baseline,
+the Without-Kovo comparison, the Nym provider lookup at setup, and, new with settlement, the demo
+seller's own receipt check against `bsc-testnet.bnbchain.org`. Through Nym, services saw the exits
+`141.227.135.132` and `2001:41d0:ab04::4:0:79`; the seller saw the IPv6 exit in all 3 runs. The
+operator's own addresses are masked throughout.
+
+**Latency** (median over 3 runs, without / with Kovo): paid-data 2.0 s / 65.9 s, rpc 4.7 s /
+45.0 s, swap 2.8 s / 24.8 s. With Kovo, paid-data includes the session's top-up, announce and
+on-chain payment, and swap includes broadcasting and mining; without Kovo both are signed only. So
+those two rows are not like for like. Each transaction through Nym, from broadcast to mined receipt
+(median): top-up 6.6 s, announce 6.6 s, x402 payment 7.7 s, swap 6.8 s. Transactions have no
+without-Nym baseline, because without Kovo nothing is broadcast.
+
+The headline demo (`demo --live-tx`) ran over live Nym just before the proof, and mined its own four
+transactions:
+[top-up](https://testnet.bscscan.com/tx/0xe2001a36e384447c1f070e1cbe0201938dc569e377ff1ba7decb4a808a6e21b8),
+[announce](https://testnet.bscscan.com/tx/0xabfa023cb9066f8fe2e08c5ffb570987f5aea7d946978ecb607ebc437b1cce27),
+[payment](https://testnet.bscscan.com/tx/0xc405449443269449094e8cf5398e738e8ea79230059e8111c5701474d061ba4f)
+(verified by the seller), and
+[swap](https://testnet.bscscan.com/tx/0x29852f501415e4097e7191ed29c81271393526213cfa87906959a44df5672004).

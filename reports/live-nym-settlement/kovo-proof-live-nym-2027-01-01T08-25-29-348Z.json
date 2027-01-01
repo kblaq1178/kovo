@@ -1,0 +1,712 @@
+{
+  "kind": "kovo-proof-report",
+  "version": 1,
+  "generatedAt": "2027-01-01T08:25:29.348Z",
+  "transport": {
+    "state": "live-nym",
+    "label": "Live Nym Mixnet",
+    "liveNym": true,
+    "claimsNymExit": true,
+    "socks5Url": "socks5h://127.0.0.1:1080",
+    "detail": "Live Nym Mixnet: services see 141.227.135.132 instead of operator-ip-masked."
+  },
+  "chainData": {
+    "source": "live",
+    "mockData": false,
+    "rpcHosts": [
+      "bsc-dataseed.bnbchain.org",
+      "bsc-testnet.bnbchain.org"
+    ],
+    "detail": "BSC JSON-RPC answers came from bsc-dataseed.bnbchain.org, bsc-testnet.bnbchain.org."
+  },
+  "honesty": "Live Nym Mixnet: in all 3 runs every flow left through a Nym exit (141.227.135.132, 2001:41d0:ab04::4:0:79); every address the seller and trade endpoint saw was one of these measured exits; none matched the operator's own addresses (operator-ip-masked, operator-ip-masked).",
+  "summary": [
+    {
+      "name": "Three flows completed With Kovo",
+      "pass": true,
+      "detail": "3/3 runs completed all three flows"
+    },
+    {
+      "name": "Three flows completed Without Kovo",
+      "pass": true,
+      "detail": "3/3 runs completed all three flows"
+    },
+    {
+      "name": "Spending wallet differs from the public identity",
+      "pass": true,
+      "detail": "identity 0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F; all 3 runs paid and signed by their own new wallet (first: 0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43)"
+    },
+    {
+      "name": "Payment details removed",
+      "pass": true,
+      "detail": "see Part 3"
+    },
+    {
+      "name": "Lost-connection test",
+      "pass": true,
+      "detail": "3/3 refused · 0 direct fallbacks"
+    },
+    {
+      "name": "No direct requests or local DNS lookups in Kovo mode",
+      "pass": true,
+      "detail": "0 direct attempts blocked; 0 unexpected clearnet requests; 0 local DNS lookups"
+    },
+    {
+      "name": "Every address the services saw in Kovo mode is a measured Nym exit",
+      "pass": true,
+      "detail": "3 addresses seen; 3 verified; 0 not verified; 0 matched the operator's own addresses"
+    },
+    {
+      "name": "Trade broadcast and mined on BSC Testnet (live runs only)",
+      "pass": true,
+      "detail": "run 1: https://testnet.bscscan.com/tx/0x8c5b25ac7d7e0b9746fae2b193fcb505c2ee580e6309323227565de37e2a70a2; run 2: https://testnet.bscscan.com/tx/0x9912d350ce14b4396d21a433f57ec72f1e9c26fc2a33b8a111df7eb7ecd18bb8; run 3: https://testnet.bscscan.com/tx/0xa33ad07aab0924e508d75512016342fbc2f0d976f5986f5c944981f582075c97"
+    },
+    {
+      "name": "Payment settled on BSC Testnet (live runs only)",
+      "pass": true,
+      "detail": "run 1: https://testnet.bscscan.com/tx/0x257ba4b723ff451422980982d75470de3b42b9a2c84f537ffef0b36947fc26ed; run 2: https://testnet.bscscan.com/tx/0x3af3e42aaa1b0632e9275a7bc67dff0ebf7029ad3547165131a8522b8e12180c; run 3: https://testnet.bscscan.com/tx/0x0d439fc5b5904310e02a38d2de0c5b4c18bac7e85bb81f6769d447ba019f7f71"
+    },
+    {
+      "name": "IP address hidden (Live Nym only)",
+      "pass": true,
+      "detail": "exits 141.227.135.132, 2001:41d0:ab04::4:0:79 vs direct operator-ip-masked, operator-ip-masked"
+    }
+  ],
+  "part1_outboundFlows": {
+    "flows": [
+      {
+        "flow": "paid-data",
+        "task": "Buying market data (x402/B402)",
+        "route": "mixnet (Live Nym Mixnet)",
+        "destinations": [
+          "runner-tagged-skilled-amended.trycloudflare.com",
+          "bsc-testnet.bnbchain.org"
+        ],
+        "directEchoIp": "operator-ip-masked",
+        "kovoEchoIp": "141.227.135.132",
+        "completed": {
+          "direct": true,
+          "kovo": true
+        }
+      },
+      {
+        "flow": "rpc",
+        "task": "Checking BNB Chain (JSON-RPC)",
+        "route": "mixnet (Live Nym Mixnet)",
+        "destinations": [
+          "bsc-dataseed.bnbchain.org",
+          "bsc-testnet.bnbchain.org"
+        ],
+        "directEchoIp": "operator-ip-masked",
+        "kovoEchoIp": "141.227.135.132",
+        "completed": {
+          "direct": true,
+          "kovo": true
+        }
+      },
+      {
+        "flow": "swap",
+        "task": "Preparing a trade (PancakeSwap V2 + BEP-322)",
+        "route": "mixnet (Live Nym Mixnet)",
+        "destinations": [
+          "bsc-testnet.bnbchain.org"
+        ],
+        "directEchoIp": "operator-ip-masked",
+        "kovoEchoIp": "141.227.135.132",
+        "completed": {
+          "direct": true,
+          "kovo": true
+        }
+      }
+    ],
+    "clearnetExceptions": [
+      {
+        "name": "Direct IP baseline",
+        "destination": "api.ipify.org, api6.ipify.org",
+        "reason": "Measures the operator's real IP (IPv4 and IPv6) for the comparison in Part 2. Carries no agent traffic.",
+        "expected": true
+      },
+      {
+        "name": "Browser to the Kovo website's own API",
+        "destination": "the website's own origin",
+        "reason": "The page talks to its own server, which then runs the flows. Not agent traffic.",
+        "expected": true
+      },
+      {
+        "name": "Seller's on-chain receipt check",
+        "destination": "bsc-testnet.bnbchain.org",
+        "reason": "The demo seller reads each payment's receipt from BSC Testnet over its own connection, to verify the settlement before serving. It is the seller's connection, not the agent's, and sends only the public transaction hash.",
+        "expected": true
+      },
+      {
+        "name": "Without-Kovo comparison runs",
+        "destination": "runner-tagged-skilled-amended.trycloudflare.com, bsc-dataseed.bnbchain.org, bsc-testnet.bnbchain.org, api.ipify.org, api6.ipify.org",
+        "reason": "Deliberately sent directly to show what leaks without Kovo.",
+        "expected": true
+      },
+      {
+        "name": "Nym provider lookup (setup only)",
+        "destination": "mainnet-node-status-api.nymtech.cc",
+        "reason": "The start-nym scripts query Harbourmaster before the Nym client starts. Not agent traffic; not made by Kovo while running.",
+        "expected": true
+      }
+    ],
+    "coverage": {
+      "transport": "Live Nym Mixnet",
+      "socks5h": true,
+      "remoteDns": true,
+      "requestsThroughProxy": 130,
+      "localDnsQueries": 0,
+      "directEgressAttempts": 0,
+      "directDnsRetries": 0,
+      "scrubbedHeaders": [
+        "user-agent",
+        "x-forwarded-for",
+        "accept-language",
+        "cookie",
+        "x-kovo-agent-id",
+        "x-agent-id",
+        "x-resource-url",
+        "x-description",
+        "x-reason",
+        "resource-url",
+        "description",
+        "reason",
+        "x-kovo-resource-url",
+        "x-kovo-description",
+        "x-kovo-reason"
+      ]
+    },
+    "dnsCheck": {
+      "localDnsQueries": 0,
+      "proxyConnects": null,
+      "verdict": "Kovo made 0 local DNS lookups for destinations; hostnames were sent to the proxy (socks5h)."
+    }
+  },
+  "part2_sourceIp": {
+    "directIp": "operator-ip-masked",
+    "directIps": [
+      "operator-ip-masked",
+      "operator-ip-masked"
+    ],
+    "exitIps": [
+      "141.227.135.132",
+      "2001:41d0:ab04::4:0:79"
+    ],
+    "exitIpsV4": [
+      "141.227.135.132"
+    ],
+    "exitIpsV6": [
+      "2001:41d0:ab04::4:0:79"
+    ],
+    "kovoAddressesSeen": [
+      {
+        "where": "seller",
+        "run": 1,
+        "ip": "2001:41d0:ab04::4:0:79",
+        "verifiedExit": true
+      },
+      {
+        "where": "seller",
+        "run": 2,
+        "ip": "2001:41d0:ab04::4:0:79",
+        "verifiedExit": true
+      },
+      {
+        "where": "seller",
+        "run": 3,
+        "ip": "2001:41d0:ab04::4:0:79",
+        "verifiedExit": true
+      }
+    ],
+    "differ": true,
+    "ipIsolationClaimed": true,
+    "transportLabel": "Live Nym Mixnet",
+    "honesty": "Live Nym Mixnet: in all 3 runs every flow left through a Nym exit (141.227.135.132, 2001:41d0:ab04::4:0:79); every address the seller and trade endpoint saw was one of these measured exits; none matched the operator's own addresses (operator-ip-masked, operator-ip-masked).",
+    "evidence": {
+      "paidData": {
+        "direct": {
+          "http402": true,
+          "scheme": "eip712",
+          "receiptVerified": true,
+          "sellerPayer": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+          "sellerCallerIp": "operator-ip-masked",
+          "resourceUrl": "https://runner-tagged-skilled-amended.trycloudflare.com/api/v1/alpha",
+          "description": "CAKE/WBNB 15m alpha snapshot for session strategy",
+          "reason": "pre-trade-signal",
+          "settlement": "signed authorization (not settled)",
+          "forwardedHeaders": "trusted"
+        },
+        "kovo": {
+          "http402": true,
+          "scheme": "eip712",
+          "receiptVerified": true,
+          "sellerPayer": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43",
+          "sellerCallerIp": "2001:41d0:ab04::4:0:79",
+          "resourceUrl": null,
+          "description": null,
+          "reason": null,
+          "settlement": "settled on BSC Testnet and mined (KovoX402Settlement)",
+          "forwardedHeaders": "trusted",
+          "settlementTxHash": "0x257ba4b723ff451422980982d75470de3b42b9a2c84f537ffef0b36947fc26ed",
+          "settlementExplorerUrl": "https://testnet.bscscan.com/tx/0x257ba4b723ff451422980982d75470de3b42b9a2c84f537ffef0b36947fc26ed"
+        }
+      },
+      "rpc": {
+        "direct": {
+          "accountRole": "identity",
+          "account": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+          "mainnet": {
+            "chainId": 56,
+            "blockNumber": 142718035,
+            "registryHasCode": true
+          },
+          "testnet": {
+            "chainId": 97,
+            "blockNumber": 151843109
+          },
+          "quoteAmountOut": "311191870654937011"
+        },
+        "kovo": {
+          "accountRole": "spending",
+          "account": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43",
+          "mainnet": {
+            "chainId": 56,
+            "blockNumber": 142718240,
+            "registryHasCode": true
+          },
+          "testnet": {
+            "chainId": 97,
+            "blockNumber": 151843351
+          },
+          "quoteAmountOut": "311191870654937011"
+        }
+      },
+      "swap": {
+        "direct": {
+          "signer": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+          "simulationOk": true,
+          "balanceOverrideUsed": true,
+          "gasSource": "eth_estimateGas",
+          "submissionAccepted": true,
+          "dryRun": true,
+          "broadcast": false,
+          "note": "Signed dry run, not broadcast.",
+          "forwardedHeaders": "trusted",
+          "chainId": 97
+        },
+        "kovo": {
+          "signer": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43",
+          "simulationOk": true,
+          "balanceOverrideUsed": false,
+          "gasSource": "eth_estimateGas",
+          "submissionAccepted": false,
+          "dryRun": false,
+          "broadcast": true,
+          "note": "Broadcast on BSC Testnet and mined.",
+          "forwardedHeaders": null,
+          "chainId": 97,
+          "txHash": "0x8c5b25ac7d7e0b9746fae2b193fcb505c2ee580e6309323227565de37e2a70a2",
+          "explorerUrl": "https://testnet.bscscan.com/tx/0x8c5b25ac7d7e0b9746fae2b193fcb505c2ee580e6309323227565de37e2a70a2",
+          "onchain": [
+            {
+              "label": "Testnet sponsor top-up (temporary until Privacy Pools)",
+              "txHash": "0x6ef1e81fc1a91aaa1c93729aee4b458cebe2abbdfddc5f9b1ad01683b9d1c22a",
+              "blockNumber": 151843169,
+              "gasUsed": "21000",
+              "explorerUrl": "https://testnet.bscscan.com/tx/0x6ef1e81fc1a91aaa1c93729aee4b458cebe2abbdfddc5f9b1ad01683b9d1c22a"
+            },
+            {
+              "label": "ERC-5564 announce",
+              "txHash": "0x3b6136ce46a36aa3d797f65a0d53da13f7bc83ee0051bb3ae85a7ac53e2a90df",
+              "blockNumber": 151843208,
+              "gasUsed": "28313",
+              "explorerUrl": "https://testnet.bscscan.com/tx/0x3b6136ce46a36aa3d797f65a0d53da13f7bc83ee0051bb3ae85a7ac53e2a90df"
+            },
+            {
+              "label": "PancakeSwap V2 swapExactETHForTokens",
+              "txHash": "0x8c5b25ac7d7e0b9746fae2b193fcb505c2ee580e6309323227565de37e2a70a2",
+              "blockNumber": 151843459,
+              "gasUsed": "120711",
+              "explorerUrl": "https://testnet.bscscan.com/tx/0x8c5b25ac7d7e0b9746fae2b193fcb505c2ee580e6309323227565de37e2a70a2"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "part3_bypassPrevention": {
+    "killSwitch": {
+      "closedEndpoint": "socks5h://127.0.0.1:1",
+      "endpointReachable": false,
+      "results": [
+        {
+          "flow": "paid-data",
+          "description": "Buying market data (x402/B402 paid signal)",
+          "refused": true,
+          "errorName": "KovoFailClosedError",
+          "failClosedReason": "proxy-unreachable",
+          "message": "Kovo stopped the request: No SOCKS5 proxy answers at socks5h://127.0.0.1:1 (ECONNREFUSED). Start nym-socks5-client; Kovo will not send requests until it is running.",
+          "directFallback": false
+        },
+        {
+          "flow": "rpc",
+          "description": "Checking BNB Chain (chain and spending-wallet reads, mainnet + testnet)",
+          "refused": true,
+          "errorName": "KovoFailClosedError",
+          "failClosedReason": "proxy-unreachable",
+          "message": "Kovo stopped the request: No SOCKS5 proxy answers at socks5h://127.0.0.1:1 (ECONNREFUSED). Start nym-socks5-client; Kovo will not send requests until it is running.",
+          "directFallback": false
+        },
+        {
+          "flow": "swap",
+          "description": "Preparing a trade (PancakeSwap V2, BEP-322 dry run)",
+          "refused": true,
+          "errorName": "KovoFailClosedError",
+          "failClosedReason": "proxy-unreachable",
+          "message": "Kovo stopped the request: No SOCKS5 proxy answers at socks5h://127.0.0.1:1 (ECONNREFUSED). Start nym-socks5-client; Kovo will not send requests until it is running.",
+          "directFallback": false
+        }
+      ],
+      "refusedCount": 3,
+      "flowCount": 3,
+      "directFallbacks": 0,
+      "localDnsQueries": 0,
+      "passed": true,
+      "summary": "3/3 refused · 0 direct fallbacks",
+      "ranAt": "2027-01-01T08:25:29.345Z"
+    },
+    "dnsLeakCheck": {
+      "name": "No local DNS lookups in Kovo mode",
+      "pass": true,
+      "detail": "Kovo made 0 local DNS lookups for destinations; hostnames were sent to the proxy (socks5h)."
+    },
+    "metadataLeakCheck": [
+      {
+        "name": "Seller received no resource_url, description, or reason",
+        "pass": true,
+        "detail": "all 3 runs: resource_url: not sent; description: not sent; reason: not sent"
+      },
+      {
+        "name": "Seller received no identifying headers",
+        "pass": true,
+        "detail": "all 3 runs: none"
+      },
+      {
+        "name": "Payment authorization carried only scheme, payer, signature, nonce, expiry, mac (and txHash when settled on chain)",
+        "pass": true,
+        "detail": "all 3 runs: scheme, payer, signature, nonce, expiry, mac, txHash"
+      },
+      {
+        "name": "Trade submission endpoint received no identifying headers",
+        "pass": null,
+        "detail": "not reported by this endpoint"
+      }
+    ],
+    "directEgressCheck": {
+      "name": "No direct (unproxied) requests in Kovo mode",
+      "pass": true,
+      "detail": "0 direct attempts blocked; 0 unexpected clearnet requests"
+    }
+  },
+  "part4_latency": {
+    "transportLabel": "Live Nym Mixnet",
+    "samplesRequested": 3,
+    "flows": [
+      {
+        "flow": "paid-data",
+        "status": "measured",
+        "direct": {
+          "samples": 3,
+          "minMs": 1527,
+          "p50Ms": 2045,
+          "p95Ms": 5535,
+          "maxMs": 5535
+        },
+        "kovo": {
+          "samples": 3,
+          "minMs": 60500,
+          "p50Ms": 65865,
+          "p95Ms": 73473,
+          "maxMs": 73473
+        },
+        "medianOverheadMs": 63820
+      },
+      {
+        "flow": "rpc",
+        "status": "measured",
+        "direct": {
+          "samples": 3,
+          "minMs": 4121,
+          "p50Ms": 4720,
+          "p95Ms": 6197,
+          "maxMs": 6197
+        },
+        "kovo": {
+          "samples": 3,
+          "minMs": 41559,
+          "p50Ms": 44987,
+          "p95Ms": 46805,
+          "maxMs": 46805
+        },
+        "medianOverheadMs": 40267
+      },
+      {
+        "flow": "swap",
+        "status": "measured",
+        "direct": {
+          "samples": 3,
+          "minMs": 2610,
+          "p50Ms": 2815,
+          "p95Ms": 3011,
+          "maxMs": 3011
+        },
+        "kovo": {
+          "samples": 3,
+          "minMs": 23150,
+          "p50Ms": 24848,
+          "p95Ms": 25909,
+          "maxMs": 25909
+        },
+        "medianOverheadMs": 22033
+      }
+    ],
+    "onchain": [
+      {
+        "tx": "Testnet sponsor top-up (temporary until Privacy Pools)",
+        "kovo": {
+          "samples": 3,
+          "minMs": 6597,
+          "p50Ms": 6620,
+          "p95Ms": 6804,
+          "maxMs": 6804
+        },
+        "direct": null
+      },
+      {
+        "tx": "ERC-5564 announce",
+        "kovo": {
+          "samples": 3,
+          "minMs": 6351,
+          "p50Ms": 6629,
+          "p95Ms": 9955,
+          "maxMs": 9955
+        },
+        "direct": null
+      },
+      {
+        "tx": "x402 payment (KovoX402Settlement.pay)",
+        "kovo": {
+          "samples": 3,
+          "minMs": 6657,
+          "p50Ms": 7677,
+          "p95Ms": 8935,
+          "maxMs": 8935
+        },
+        "direct": null
+      },
+      {
+        "tx": "PancakeSwap V2 swapExactETHForTokens",
+        "kovo": {
+          "samples": 3,
+          "minMs": 6556,
+          "p50Ms": 6827,
+          "p95Ms": 7017,
+          "maxMs": 7017
+        },
+        "direct": null
+      }
+    ],
+    "notes": [
+      "With Kovo, paid-data includes the session's one sponsor top-up, the ERC-5564 announce and the on-chain settlement; without Kovo it is a signed authorization only. The two paid-data times are not like for like.",
+      "With Kovo, the trade is broadcast and mined; without Kovo it is a signed dry run. The two trade times are not like for like.",
+      "On-chain transactions have no without-Nym baseline: without Kovo nothing is broadcast or settled, so the public identity never spends."
+    ]
+  },
+  "appendix_identityAndFunding": {
+    "rows": [
+      {
+        "detail": "ERC-8004 identity",
+        "direct": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+        "kovo": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F"
+      },
+      {
+        "detail": "x402 payer",
+        "direct": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+        "kovo": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43"
+      },
+      {
+        "detail": "BSC swapper (trade signer)",
+        "direct": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+        "kovo": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43"
+      },
+      {
+        "detail": "Identity equals payer",
+        "direct": "yes",
+        "kovo": "no"
+      },
+      {
+        "detail": "Identity equals swapper",
+        "direct": "yes",
+        "kovo": "no"
+      },
+      {
+        "detail": "Identifying headers the seller received",
+        "direct": "user-agent, accept-language, x-agent-id",
+        "kovo": "none"
+      },
+      {
+        "detail": "Spending wallet source",
+        "direct": "the public identity wallet",
+        "kovo": "fresh ERC-5564 stealth address (view tag 63, key recovery verified: yes)"
+      },
+      {
+        "detail": "Funding source",
+        "direct": "not funded (dry run)",
+        "kovo": "Testnet sponsor top-up (temporary until Privacy Pools): https://testnet.bscscan.com/tx/0x6ef1e81fc1a91aaa1c93729aee4b458cebe2abbdfddc5f9b1ad01683b9d1c22a"
+      },
+      {
+        "detail": "Funding unlinkability",
+        "direct": "n/a: the identity pays directly",
+        "kovo": "not shown: the sponsor 0x6B01c8d2f280B8A99b9B88a11A94241685647a27 funded the spending wallet in a public transaction, which links them on chain until Privacy Pools replaces the sponsor"
+      }
+    ],
+    "fundingReceipt": null
+  },
+  "whatChanged": [
+    {
+      "detail": "Route",
+      "withoutKovo": "Direct (no proxy)",
+      "withKovo": "Live Nym Mixnet",
+      "changed": true
+    },
+    {
+      "detail": "Wallet used to pay",
+      "withoutKovo": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+      "withKovo": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43",
+      "changed": true
+    },
+    {
+      "detail": "Wallet used to sign the trade",
+      "withoutKovo": "0x422Ad2F658Ac6C2e991d4e40311c5cF6bbAc209F",
+      "withKovo": "0xAbfd3882ceb3ba7b5B45F1df3A506B7315D64e43",
+      "changed": true
+    },
+    {
+      "detail": "Payment",
+      "withoutKovo": "signed but not settled",
+      "withKovo": "settled on BSC Testnet: 0x257ba4b723ff451422980982d75470de3b42b9a2c84f537ffef0b36947fc26ed",
+      "changed": true
+    },
+    {
+      "detail": "Trade",
+      "withoutKovo": "signed dry run, not broadcast",
+      "withKovo": "broadcast on BSC Testnet: 0x8c5b25ac7d7e0b9746fae2b193fcb505c2ee580e6309323227565de37e2a70a2",
+      "changed": true
+    },
+    {
+      "detail": "Public identity pays and signs",
+      "withoutKovo": "yes",
+      "withKovo": "no",
+      "changed": true
+    },
+    {
+      "detail": "IP address the seller saw",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "2001:41d0:ab04::4:0:79",
+      "changed": true
+    },
+    {
+      "detail": "resource_url the seller received",
+      "withoutKovo": "https://runner-tagged-skilled-amended.trycloudflare.com/api/v1/alpha",
+      "withKovo": "not sent",
+      "changed": true
+    },
+    {
+      "detail": "description the seller received",
+      "withoutKovo": "CAKE/WBNB 15m alpha snapshot for session strategy",
+      "withKovo": "not sent",
+      "changed": true
+    },
+    {
+      "detail": "reason the seller received",
+      "withoutKovo": "pre-trade-signal",
+      "withKovo": "not sent",
+      "changed": true
+    },
+    {
+      "detail": "Identifying headers the seller received",
+      "withoutKovo": "accept-language, user-agent, x-agent-id",
+      "withKovo": "none",
+      "changed": true
+    },
+    {
+      "detail": "Payment authorization fields",
+      "withoutKovo": "scheme, payer, signature, nonce, expiry, mac, resource, resource_url, description, reason, challenge",
+      "withKovo": "scheme, payer, signature, nonce, expiry, mac, txHash",
+      "changed": true
+    },
+    {
+      "detail": "Egress IP (paid-data)",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "141.227.135.132",
+      "changed": true
+    },
+    {
+      "detail": "Egress IPv6 (paid-data)",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "2001:41d0:ab04::4:0:79",
+      "changed": true
+    },
+    {
+      "detail": "Egress IP (rpc)",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "141.227.135.132",
+      "changed": true
+    },
+    {
+      "detail": "Egress IPv6 (rpc)",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "2001:41d0:ab04::4:0:79",
+      "changed": true
+    },
+    {
+      "detail": "Egress IP (swap)",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "141.227.135.132",
+      "changed": true
+    },
+    {
+      "detail": "Egress IPv6 (swap)",
+      "withoutKovo": "operator-ip-masked",
+      "withKovo": "2001:41d0:ab04::4:0:79",
+      "changed": true
+    }
+  ],
+  "limits": [
+    "Transactions on BNB Chain remain public, including trade amounts.",
+    "Sending funds straight from the public identity wallet to the spending wallet can link the two.",
+    "Nym adds latency (seconds), so Kovo is not for high-frequency trading.",
+    "Kovo cannot protect against a compromised operator machine.",
+    "With Kovo, the x402 payment was settled on BSC Testnet (0.0001 tBNB, test funds) through KovoX402Settlement and checked by the seller on chain. The Without-Kovo payment stays signed but not settled.",
+    "With Kovo, trades were broadcast on BSC Testnet (test funds only). The Without-Kovo trade stays a signed dry run, so the identity spends nothing.",
+    "A testnet sponsor funds each spending wallet in a public transaction, which links the sponsor and the spending wallet on chain. Privacy Pools replaces the sponsor.",
+    "Privacy Pools funding, when shown, is simulated.",
+    "The ERC-8004 identity is registered only with `kovo register-identity` on BSC Testnet, separately from spending runs; this report does not read the registration.",
+    "Even with the IP hidden, an RPC provider can try to link requests by timing; Kovo keeps identity reads out of spending runs to reduce this."
+  ],
+  "run": {
+    "samples": 3,
+    "destinations": {
+      "alphaUrl": "https://runner-tagged-skilled-amended.trycloudflare.com/api/v1/alpha",
+      "bep322Url": "https://runner-tagged-skilled-amended.trycloudflare.com/api/v1/bep322",
+      "rpcUrl": "https://bsc-dataseed.bnbchain.org",
+      "testnetRpcUrl": "https://bsc-testnet.bnbchain.org",
+      "ipEchoUrl": "https://api.ipify.org?format=json",
+      "ipEchoV6Url": "https://api6.ipify.org?format=json",
+      "tradeChain": "bsc-testnet"
+    },
+    "directRunAt": "2027-01-01T08:17:18.470Z",
+    "kovoRunAt": "2027-01-01T08:19:58.269Z"
+  }
+}

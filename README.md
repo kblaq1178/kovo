@@ -9,6 +9,7 @@ Kovo is a privacy proxy for AI agents on BNB Chain. Point an agent at Kovo, and 
 - **Video:** planned, not recorded ([plan](docs/demo-video-plan.md))
 - **X post:** draft only, not posted ([draft](docs/submission.md#x-post-draft-thread))
 - **Live Nym report:** [saved run](reports/live-nym/kovo-proof-live-nym-2026-12-28T07-27-37-731Z.md), 5 runs per mode, all 8 checks passed ([details](docs/live-nym-verification.md))
+- **Live Nym report with real settlement:** [saved run](reports/live-nym-settlement/kovo-proof-live-nym-2027-01-01T08-25-29-348Z.md), 3 runs per mode on BSC Testnet (top-up, announce, x402 payment through `KovoX402Settlement`, swap), all 10 checks passed ([details](docs/live-nym-verification.md#results-with-real-settlement-on-bsc-testnet))
 - **Final verification:** 50 of 50 checks against the acceptance criteria ([docs/verification.md](docs/verification.md); rerun with `scripts\verify.ps1`)
 - **Code:** https://github.com/kblaq1178/kovo
 - **License:** [MIT](LICENSE)
@@ -291,6 +292,7 @@ scripts/                proof, start-nym (sh, ps1, WSL2), check-nym, live-nym-ru
 docs/                   judge guide, threat model, live Nym verification, final verification, Windows, hosting, submission, demo video plan
 design/                 design proposal, mockups, screenshots
 reports/live-nym/       the saved live Nym report (after the live run)
+reports/live-nym-settlement/  the live Nym run with real BSC Testnet transactions and settlement
 tests/
 ```
 
