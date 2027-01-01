@@ -93,6 +93,24 @@ powershell -ExecutionPolicy Bypass -File .\scripts\live-nym-run.ps1 -TunnelUrl h
 **Afterwards:** Ctrl+C in window 3 (tunnel), then window 2, then window 1. Review the two new files
 in `reports\live-nym\` (Markdown and JSON) before they are committed.
 
+### With real BSC Testnet transactions (the settlement path)
+
+Add `-LiveTx` to run the whole Milestone B flow over live Nym. Before the final "yes", the script
+also checks that the seller offers on-chain settlement. It then runs the headline demo
+(`demo --live-tx`) and the proof (`proof --live-tx`). Each session mines four transactions from the
+testnet sponsor: the top-up, the ERC-5564 announce, `KovoX402Settlement.pay`, and the swap. That's
+about 0.0021 tBNB per session: one for the demo, plus one per sample.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\live-nym-run.ps1 -TunnelUrl https://<name>.trycloudflare.com -LiveTx -Samples 3
+```
+
+The report goes to `reports\live-nym-settlement\` (or `-OutDir`; `reports\live-nym\` is refused).
+On top of the usual four parts, it times each on-chain transaction from broadcast to mined receipt
+through Nym, and lists the seller's receipt check as a clearnet exception: the demo seller reads the
+payment's receipt from BSC Testnet over its own connection. On-chain transactions have no without-Nym
+baseline, because without Kovo nothing is broadcast.
+
 ## Known risks
 
 - **Exit policy.** Nym exits only connect to destinations their exit policy allows. The default

@@ -11,6 +11,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { identityFromPrivateKey } from "../src/lib/kovo/crypto/identity";
 import { fromHex } from "../src/lib/kovo/crypto/keys";
 import { CONTRACTS, loadConfig } from "../src/lib/kovo/config";
+import { renderProofMarkdown } from "../src/lib/kovo/proof-render";
 import { X402_SETTLEMENT_RUNTIME_BYTECODE } from "../src/lib/kovo/contracts/x402-settlement";
 import { paidDataFlow } from "../src/lib/kovo/flows";
 import { SPONSOR_TOPUP_LABEL, TxFailedError, payOnChain, signAndSend } from "../src/lib/kovo/onchain";
@@ -261,6 +262,44 @@ describe("live session: one top-up, on-chain payment, then the swap", () => {
       expect(report.limits.join(" ")).toMatch(/x402 payment was settled on BSC Testnet \(0\.0001 tBNB/);
       expect(report.limits).not.toContain("Payments are signed but not settled: no tokens move.");
       expect(JSON.stringify(report).toLowerCase()).not.toContain(keyHex);
+    } finally {
+      await k.close();
+    }
+  });
+
+  it("the live report times every transaction, the payment included, and lists the seller's receipt check", async () => {
+    const k = client({ BSC_TESTNET_PRIVATE_KEY: SPONSOR_KEY, KOVO_LIVE_TX: "1", KOVO_X402_SETTLEMENT_ADDRESS: settlement });
+    try {
+      const report = await k.runProofHarness({ samples: 2 });
+      const onchain = report.part4_latency.onchain!;
+      expect(onchain.map((t) => t.tx)).toEqual([
+        "Testnet sponsor top-up (temporary until Privacy Pools)",
+        "ERC-5564 announce",
+        "x402 payment (KovoX402Settlement.pay)",
+        "PancakeSwap V2 swapExactETHForTokens",
+      ]);
+      for (const t of onchain) {
+        expect(t.direct).toBeNull(); // no on-chain baseline: the public identity never spends
+        expect(t.kovo!.samples).toBe(2); // one transaction of each kind per sample session
+        expect(t.kovo!.p50Ms).toBeGreaterThanOrEqual(0);
+      }
+      expect(report.part4_latency.notes!.join(" ")).toMatch(/not like for like/);
+      expect(report.part1_outboundFlows.clearnetExceptions.map((e) => e.name)).toContain("Seller's on-chain receipt check");
+      const md = renderProofMarkdown(report);
+      expect(md).toContain("x402 payment (KovoX402Settlement.pay)");
+      expect(md).toContain("not sent (no on-chain baseline)");
+    } finally {
+      await k.close();
+    }
+  });
+
+  it("a dry-run report has no on-chain latency and no seller receipt exception", async () => {
+    const k = client({ KOVO_X402_SETTLEMENT_ADDRESS: settlement });
+    try {
+      const report = await k.runProofHarness({ samples: 1 });
+      expect(report.part4_latency.onchain).toBeUndefined();
+      expect(report.part4_latency.notes).toBeUndefined();
+      expect(report.part1_outboundFlows.clearnetExceptions.map((e) => e.name)).not.toContain("Seller's on-chain receipt check");
     } finally {
       await k.close();
     }

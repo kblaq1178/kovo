@@ -255,8 +255,9 @@ export async function runSwapDryRun(
   if (live) {
     // Live: broadcast through ctx.transport (Nym in Kovo mode) and wait for the mined receipt.
     try {
-      const { txHash, receipt } = await sendRawAndWait(ctx, opts.rpcUrl, raw, opts.live!.tx);
+      const { txHash, receipt, durationMs } = await sendRawAndWait(ctx, opts.rpcUrl, raw, opts.live!.tx);
       live.swap = {
+        durationMs,
         label: "PancakeSwap V2 swapExactETHForTokens",
         from: wallet,
         to: router,

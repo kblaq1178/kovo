@@ -174,6 +174,10 @@ export interface ProofReport {
       kovo: LatencyStats | null;
       medianOverheadMs: number | null;
     }[];
+    /** Live runs only: each BSC Testnet transaction, broadcast to mined receipt, through the transport. */
+    onchain?: { tx: string; kovo: LatencyStats | null; direct: null }[];
+    /** Live runs only: what the flow times include, where the two sides are not like for like. */
+    notes?: string[];
   };
   appendix_identityAndFunding: {
     rows: { detail: string; direct: string; kovo: string }[];
@@ -255,9 +259,13 @@ export function buildProofReport(input: ProofInput): ProofReport {
   const unexpected = input.kovoLedgerRecords.filter((r) => r.route === "clearnet" && !r.exception);
   // Both echo services (IPv4 and, when configured, IPv6) are measured directly.
   const echoHosts = [...new Set([input.urls.ipEchoUrl, input.urls.ipEchoV6Url].filter((u): u is string => !!u).map(hostOf))];
+  const settledAny = input.comparisons.some((c) => c.kovo.outcomes["paid-data"].data?.settlement);
   const clearnetExceptions: ClearnetException[] = [
     { name: "Direct IP baseline", destination: echoHosts.join(", "), reason: `Measures the operator's real IP${echoHosts.length > 1 ? " (IPv4 and IPv6)" : ""} for the comparison in Part 2. Carries no agent traffic.`, expected: true },
     { name: "Browser to the Kovo website's own API", destination: "the website's own origin", reason: "The page talks to its own server, which then runs the flows. Not agent traffic.", expected: true },
+    ...(settledAny
+      ? [{ name: "Seller's on-chain receipt check", destination: hostOf(input.urls.testnetRpcUrl), reason: "The demo seller reads each payment's receipt from BSC Testnet over its own connection, to verify the settlement before serving. It is the seller's connection, not the agent's, and sends only the public transaction hash.", expected: true }]
+      : []),
     { name: "Without-Kovo comparison runs", destination: [...new Set([hostOf(input.urls.alphaUrl), hostOf(input.urls.rpcUrl), hostOf(input.urls.testnetRpcUrl), hostOf(input.urls.bep322Url), ...echoHosts])].join(", "), reason: "Deliberately sent directly to show what leaks without Kovo.", expected: true },
     { name: "Nym provider lookup (setup only)", destination: "mainnet-node-status-api.nymtech.cc", reason: "The start-nym scripts query Harbourmaster before the Nym client starts. Not agent traffic; not made by Kovo while running.", expected: true },
     ...unexpected.map((r) => ({ name: `UNEXPECTED clearnet request (${r.flow ?? "no flow"}: ${r.purpose})`, destination: r.destinationHost, reason: "A Kovo-mode request left without the proxy. This is a failure.", expected: false })),
@@ -549,7 +557,7 @@ export function buildProofReport(input: ProofInput): ProofReport {
       },
     },
     part3_bypassPrevention: { killSwitch: input.killSwitch, dnsLeakCheck, metadataLeakCheck, directEgressCheck },
-    part4_latency: { transportLabel: st.label, samplesRequested: input.samplesRequested, flows: latency },
+    part4_latency: { transportLabel: st.label, samplesRequested: input.samplesRequested, flows: latency, ...onchainLatency(kovoRuns) },
     appendix_identityAndFunding: { rows, fundingReceipt: funding },
     whatChanged: first.changes,
     limits: liveRuns.length || settledRuns.length ? liveLimits({ trade: liveRuns.length > 0, payment: settledRuns.length > 0 }) : LIMITS,
@@ -574,6 +582,31 @@ export interface RunProofOptions {
   live?: FlowLiveTx;
   swapParams?: SwapParams;
   x402Settlement?: `0x${string}`;
+}
+
+/** Live runs: each on-chain transaction's broadcast-to-receipt time through the transport, and notes. */
+function onchainLatency(kovoRuns: FlowRun[]): Pick<ProofReport["part4_latency"], "onchain" | "notes"> {
+  const order: string[] = [];
+  const times = new Map<string, number[]>();
+  for (const r of kovoRuns) {
+    const live = r.outcomes.swap.data?.live;
+    const txs = [live?.topUp, live?.announce, r.outcomes["paid-data"].data?.settlement, live?.swap];
+    for (const t of txs) {
+      if (!t || t.durationMs === undefined) continue;
+      if (!times.has(t.label)) { times.set(t.label, []); order.push(t.label); }
+      times.get(t.label)!.push(t.durationMs);
+    }
+  }
+  if (!order.length) return {};
+  const settled = kovoRuns.some((r) => r.outcomes["paid-data"].data?.settlement);
+  return {
+    onchain: order.map((tx) => ({ tx, kovo: latencyStats(times.get(tx)!), direct: null })),
+    notes: [
+      ...(settled ? ["With Kovo, paid-data includes the session's one sponsor top-up, the ERC-5564 announce and the on-chain settlement; without Kovo it is a signed authorization only. The two paid-data times are not like for like."] : []),
+      "With Kovo, the trade is broadcast and mined; without Kovo it is a signed dry run. The two trade times are not like for like.",
+      "On-chain transactions have no without-Nym baseline: without Kovo nothing is broadcast or settled, so the public identity never spends.",
+    ],
+  };
 }
 
 /** Runs everything the report needs, then builds it. */

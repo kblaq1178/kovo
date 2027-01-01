@@ -20,7 +20,11 @@
 param(
   [Parameter(Mandatory = $true)][string]$TunnelUrl,
   [int]$Samples = 5,
-  [string]$TestnetRpcUrl = ""
+  [string]$TestnetRpcUrl = "",
+  # Real BSC Testnet transactions: the headline demo, then the proof, each with --live-tx.
+  [switch]$LiveTx,
+  # Where the report goes. Default: reports\live-nym, or reports\live-nym-settlement with -LiveTx.
+  [string]$OutDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -67,6 +71,19 @@ try { $forwarded = ($body | ConvertFrom-Json).forwardedHeaders } catch { $forwar
 if ($forwarded -ne "trusted") { Stop-Run "The demo seller does not trust the tunnel's forwarding headers. Restart it with: npm run kovo -- serve-demo --trust-proxy" }
 Write-Host "  Tunnel OK (HTTP 402 payment challenge; seller configured to run behind the tunnel)."
 
+if ($LiveTx) {
+  # The seller must offer on-chain settlement, or the payment would stay signed only.
+  $settlement = ""
+  try { $settlement = ($body | ConvertFrom-Json).challenge.onchain.settlementContract } catch { $settlement = "" }
+  if (-not $settlement) { Stop-Run "The demo seller offers no on-chain settlement. Restart it (npm run kovo -- serve-demo --trust-proxy) with KOVO_X402_SETTLEMENT_ADDRESS not set to none." }
+  Write-Host "  The seller offers on-chain settlement through $settlement."
+  if (-not $OutDir) { $OutDir = "reports\live-nym-settlement" }
+  $target = $OutDir
+  if (-not [System.IO.Path]::IsPathRooted($target)) { $target = Join-Path (Get-Location) $target }
+  $resolved = [System.IO.Path]::GetFullPath($target).TrimEnd('\', '/')
+  if ($resolved -match '[\\/]reports[\\/]live-nym$') { Stop-Run "With -LiveTx, use a new folder (for example reports\live-nym-settlement), not reports\live-nym." }
+}
+
 # Settings for this window only.
 $env:KOVO_TRANSPORT = "nym"
 $env:KOVO_REQUIRE_LIVE_NYM = "1"
@@ -81,19 +98,40 @@ Write-Host "Checking live Nym (this can take about 30 seconds)..."
 if ($LASTEXITCODE -ne 0) { Stop-Run "Live Nym is not proven. See docs/windows.md, 'Check that Windows reaches the proxy'." }
 
 Write-Host ""
-$answer = Read-Host "Live Nym is proven. Start the live run now ($Samples runs per mode, several minutes)? Type yes to continue"
+if ($LiveTx) {
+  Write-Host "This sends REAL transactions on BSC Testnet from the testnet sponsor: the demo, then $Samples proof runs,"
+  Write-Host "each mining 4 transactions (top-up, announce, payment, swap), about 0.0021 tBNB per run."
+  $answer = Read-Host "Live Nym is proven. Start the live run now? Type yes to continue"
+} else {
+  $answer = Read-Host "Live Nym is proven. Start the live run now ($Samples runs per mode, several minutes)? Type yes to continue"
+}
 if ($answer -ne "yes") { Write-Host "Cancelled. Nothing was sent."; exit 0 }
 
 # 4. The proof: a preflight of every destination, then three flows without and with Kovo in every
 #    sample, the lost-connection test, and the four-part report.
-& npm run proof --silent -- --samples $Samples --redact-direct-ip
+if ($LiveTx) {
+  # The headline demo first: all three flows over live Nym, with the 4 transactions.
+  Write-Host ""
+  Write-Host "Running the live demo over Nym..."
+  & npm run kovo --silent -- demo --live-tx
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "The live demo did not complete (see above). The proof was not started." -ForegroundColor Red
+    exit $LASTEXITCODE
+  }
+}
+$proofArgs = @("run", "proof", "--silent", "--", "--samples", "$Samples", "--redact-direct-ip")
+if ($LiveTx) { $proofArgs += "--live-tx" }
+if ($OutDir) { $proofArgs += @("--out", $OutDir) }
+& npm @proofArgs
 $code = $LASTEXITCODE
 if ($code -eq 1) {
   Write-Host "The proof stopped before the long run (see the preflight lines above). No report was written." -ForegroundColor Red
   exit 1
 }
 if ($code -ne 0) {
-  Write-Host "The report was not accepted (see the checks above). Nothing was written to reports\live-nym\." -ForegroundColor Red
+  $where = "reports\live-nym\"
+  if ($OutDir) { $where = $OutDir }
+  Write-Host "The report was not accepted (see the checks above). Nothing was written to $where." -ForegroundColor Red
   Write-Host "If a rejected copy was kept, it is in reports\tmp\rejected\ (ignored by git). Do not commit it."
   exit $code
 }
@@ -101,4 +139,6 @@ if ($code -ne 0) {
 Write-Host ""
 Write-Host "Done. Next:" -ForegroundColor Green
 Write-Host "  1. Stop the tunnel (Ctrl+C in its window), then serve-demo, then the Nym client."
-Write-Host "  2. Read the new files in reports\live-nym\ before committing them."
+$saved = "reports\live-nym\"
+if ($OutDir) { $saved = $OutDir }
+Write-Host "  2. Read the new files in $saved before committing them."

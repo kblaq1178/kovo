@@ -148,6 +148,14 @@ export function renderProofMarkdown(r: ProofReport): string {
   out.push("");
   out.push(table(["Flow", "Without Kovo", "With Kovo", "Median overhead"], p4.flows.map((f) => [f.flow, ms(f.direct), ms(f.kovo), f.medianOverheadMs === null ? "**unmeasured**" : `${f.medianOverheadMs >= 0 ? "+" : ""}${f.medianOverheadMs} ms`])));
   out.push("");
+  if (p4.onchain?.length) {
+    out.push(`On-chain transactions on BSC Testnet, from broadcast to mined receipt, through ${p4.transportLabel} (With Kovo only):`);
+    out.push("");
+    out.push(table(["Transaction", "Without Kovo", "With Kovo"], p4.onchain.map((t) => [t.tx, "not sent (no on-chain baseline)", ms(t.kovo)])));
+    out.push("");
+  }
+  for (const n of p4.notes ?? []) out.push(`- ${n}`);
+  if (p4.notes?.length) out.push("");
 
   out.push(`## Summary of checks`);
   out.push("");

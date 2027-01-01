@@ -47,6 +47,8 @@ export interface TxRecord {
   gasUsed: string;
   status: "success";
   explorerUrl: string;
+  /** From eth_sendRawTransaction to the mined receipt (through the transport in Kovo mode), ms. */
+  durationMs?: number;
 }
 
 export class TxFailedError extends Error {
@@ -77,7 +79,8 @@ export async function sendRawAndWait(
   rpcUrl: string,
   raw: Hex,
   opts: { timeoutMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
-): Promise<{ txHash: Hex; receipt: Receipt }> {
+): Promise<{ txHash: Hex; receipt: Receipt; durationMs: number }> {
+  const started = performance.now();
   const expected = keccak256(raw);
   const sent = await rpcCall<Hex>(ctx, rpcUrl, "eth_sendRawTransaction", [raw]);
   const txHash = (sent ?? expected).toLowerCase() as Hex;
@@ -88,7 +91,7 @@ export async function sendRawAndWait(
     const receipt = await rpcCall<Receipt | null>(ctx, rpcUrl, "eth_getTransactionReceipt", [txHash]);
     if (receipt) {
       if (receipt.status !== "0x1") throw new TxFailedError(`Transaction ${txHash} reverted (status ${receipt.status})`, txHash);
-      return { txHash, receipt };
+      return { txHash, receipt, durationMs: Math.round(performance.now() - started) };
     }
     if (Date.now() > deadline) throw new TxFailedError(`No receipt for ${txHash} after ${Math.round((opts.timeoutMs ?? 120_000) / 1000)} s`, txHash);
     await sleep(opts.pollMs ?? 2_000);
@@ -110,11 +113,12 @@ export async function signAndSend(
   const call = { from, to: tx.to, value: `0x${value.toString(16)}`, ...(tx.data ? { data: tx.data } : {}) };
   const gas = tx.gas ?? (BigInt(await rpcCall<Hex>(ctx, rpcUrl, "eth_estimateGas", [call])) * 12n) / 10n;
   const raw = await account.signTransaction({ type: "legacy", chainId: TESTNET_CHAIN_ID, nonce, gasPrice, gas, to: tx.to, value, data: tx.data });
-  const { txHash, receipt } = await sendRawAndWait(ctx, rpcUrl, raw, opts);
+  const { txHash, receipt, durationMs } = await sendRawAndWait(ctx, rpcUrl, raw, opts);
   return {
     raw,
     receipt,
     record: {
+      durationMs,
       label: tx.label,
       from,
       to: getAddress(tx.to),
