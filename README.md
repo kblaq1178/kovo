@@ -217,11 +217,15 @@ or stopped):
 
 Kovo waits for each receipt and links it on `testnet.bscscan.com`.
 
-With a settlement contract (`npm run kovo -- deploy-x402 --live-tx` once, then
-`KOVO_X402_SETTLEMENT_ADDRESS` in `.env`), the same spending wallet also settles the x402 payment
-on chain. One 0.0025 tBNB top-up covers both, so a session mines four transactions: the top-up,
+The same spending wallet also settles the x402 payment on chain, through `KovoX402Settlement`
+deployed on BSC Testnet at
+[`0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA`](https://testnet.bscscan.com/address/0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA)
+(recorded in `CONTRACTS.x402Settlement`; `KOVO_X402_SETTLEMENT_ADDRESS` overrides it, and `none`
+turns it off). One 0.002 tBNB top-up covers both, so a session mines four transactions: the top-up,
 the announce, `KovoX402Settlement.pay` (0.0001 tBNB), and the swap. The contract is compiled with
-solcjs (`npm run contracts`); the ABI and bytecode are in `src/lib/kovo/contracts/x402-settlement.ts`. The key is never printed,
+solcjs (`npm run contracts`); the ABI and bytecode are in `src/lib/kovo/contracts/x402-settlement.ts`.
+
+The key is never printed,
 returned by the website's API, or written to a report. The sponsor's top-up is public and links it
 to the spending wallet; Privacy Pools replaces it. The website broadcasts only when
 someone clicks "Run the demo", at most once a minute.

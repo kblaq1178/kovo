@@ -333,8 +333,11 @@ wallet; never use a mainnet wallet or your Kovo identity.
    announce, and the swap. Close the window, or run `Remove-Item Env:KOVO_TRANSPORT`, to go back to
    Nym.
 
-7. Optional, once: deploy the x402 settlement contract, so the payment is settled on chain too.
-   A gas estimate first, then the deployment (about 0.00002 tBNB of gas):
+7. The x402 payment is settled on chain too, through the deployed `KovoX402Settlement` at
+   `0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA` (the default). So `npm run kovo -- demo --live-tx` prints
+   four links: the top-up (0.002 tBNB), the announce, the payment, and the swap. To use your own
+   contract instead, deploy it (a gas estimate first, then the deployment, about 0.00003 tBNB of
+   gas) and put the `KOVO_X402_SETTLEMENT_ADDRESS=0x…` line it prints into `.env`:
 
    ```powershell
    npm run kovo -- deploy-x402
@@ -342,10 +345,6 @@ wallet; never use a mainnet wallet or your Kovo identity.
    ```powershell
    npm run kovo -- deploy-x402 --live-tx
    ```
-
-   Copy the `KOVO_X402_SETTLEMENT_ADDRESS=0x…` line it prints into `.env`. The next
-   `npm run kovo -- demo --live-tx` then prints four links: the top-up (now 0.0025 tBNB), the
-   announce, the payment, and the swap.
 
 To run it through live Nym instead, start the Nym client and the public seller as for the
 [live Nym run](#live-nym-run). A Nym exit cannot reach a seller on your own PC.

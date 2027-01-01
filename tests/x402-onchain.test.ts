@@ -48,7 +48,8 @@ afterAll(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 function stub(env: Record<string, string>) {
-  for (const k of ["KOVO_CHAIN", "KOVO_LIVE_TX", "BSC_TESTNET_PRIVATE_KEY", "KOVO_TESTNET_TOPUP_BNB", "KOVO_SWAP_AMOUNT_BNB", "KOVO_X402_SETTLEMENT_ADDRESS", "KOVO_X402_RECIPIENT", "KOVO_PUBLIC_BASE_URL", "KOVO_ALPHA_URL", "KOVO_BEP322_URL"]) vi.stubEnv(k, "");
+  for (const k of ["KOVO_CHAIN", "KOVO_LIVE_TX", "BSC_TESTNET_PRIVATE_KEY", "KOVO_TESTNET_TOPUP_BNB", "KOVO_SWAP_AMOUNT_BNB", "KOVO_X402_RECIPIENT", "KOVO_PUBLIC_BASE_URL", "KOVO_ALPHA_URL", "KOVO_BEP322_URL"]) vi.stubEnv(k, "");
+  vi.stubEnv("KOVO_X402_SETTLEMENT_ADDRESS", "none"); // only tests that name a mock-deployed contract settle
   vi.stubEnv("KOVO_TX_POLL_MS", "1");
   vi.stubEnv("BSC_TESTNET_RPC_URL", lh(bsc.testnetUrl));
   vi.stubEnv("KOVO_DATA_DIR", path.join(tmp, "data"));
@@ -233,7 +234,7 @@ describe("live session: one top-up, on-chain payment, then the swap", () => {
       const mined = bsc.mined.slice(minedBefore);
       expect(mined.map((m) => m.to)).toEqual([wallet, getAddress(CONTRACTS.erc5564Announcer), settlement, getAddress(CONTRACTS.pancakeV2Router[97])]);
       expect(mined.filter((m) => m.from === SPONSOR.address && m.to === wallet)).toHaveLength(1);
-      expect(mined[0]!.value).toBe(25n * 10n ** 14n); // 0.0025 tBNB: payment + swap + gas
+      expect(mined[0]!.value).toBe(2n * 10n ** 15n); // 0.002 tBNB covers the payment, the swap and gas
       expect(mined[2]).toMatchObject({ from: wallet, value: ONCHAIN_PRICE_WEI, status: "0x1" });
       expect(mined[3]).toMatchObject({ from: wallet, status: "0x1" });
       expect(cmp.kovo.outcomes.swap.data!.live!.topUp!.label).toBe(SPONSOR_TOPUP_LABEL);
@@ -265,9 +266,14 @@ describe("live session: one top-up, on-chain payment, then the swap", () => {
     }
   });
 
-  it("without a settlement contract, live runs keep signed-only payments and the 0.002 tBNB top-up", () => {
+  it("uses the deployed contract by default, an override, or none; the top-up is 0.002 tBNB either way", () => {
+    expect(CONTRACTS.x402Settlement[97]).toBe("0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA");
+    expect(loadConfig({}).x402SettlementAddress).toBe("0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA");
+    expect(loadConfig({ KOVO_X402_SETTLEMENT_ADDRESS: "0x1111111111111111111111111111111111111111" }).x402SettlementAddress).toBe("0x1111111111111111111111111111111111111111");
+    expect(loadConfig({ KOVO_X402_SETTLEMENT_ADDRESS: "none" }).x402SettlementAddress).toBeUndefined();
+    expect(loadConfig({ KOVO_X402_SETTLEMENT_ADDRESS: "OFF" }).x402SettlementAddress).toBeUndefined();
     expect(loadConfig({}).testnetTopUpWei).toBe(2n * 10n ** 15n);
-    expect(loadConfig({ KOVO_X402_SETTLEMENT_ADDRESS: "0x1111111111111111111111111111111111111111" }).testnetTopUpWei).toBe(25n * 10n ** 14n);
+    expect(loadConfig({ KOVO_X402_SETTLEMENT_ADDRESS: "0x1111111111111111111111111111111111111111" }).testnetTopUpWei).toBe(2n * 10n ** 15n);
     expect(() => loadConfig({ KOVO_X402_SETTLEMENT_ADDRESS: "nope" })).toThrow(/KOVO_X402_SETTLEMENT_ADDRESS must be a 0x-prefixed 20-byte address/);
   });
 

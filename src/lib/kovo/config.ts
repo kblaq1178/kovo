@@ -100,7 +100,9 @@ function parseLatency(v: string | undefined): [number, number] {
 /** Reads Kovo settings from the environment, applying the documented defaults. */
 export function loadConfig(env: EnvMap = process.env): KovoConfig {
   const chain = parseChain(str(env, "KOVO_CHAIN"));
-  const settlement = parseAddress(env, "KOVO_X402_SETTLEMENT_ADDRESS") ?? CONTRACTS.x402Settlement[97] ?? undefined;
+  // KOVO_X402_SETTLEMENT_ADDRESS overrides the deployed contract in CONTRACTS; "none" turns on-chain settlement off.
+  const settlementOff = /^(none|off)$/i.test(str(env, "KOVO_X402_SETTLEMENT_ADDRESS") ?? "");
+  const settlement = settlementOff ? undefined : (parseAddress(env, "KOVO_X402_SETTLEMENT_ADDRESS") ?? CONTRACTS.x402Settlement[97] ?? undefined);
   const liveTx = flag(env, "KOVO_LIVE_TX");
   const rawKey = str(env, "BSC_TESTNET_PRIVATE_KEY");
   // Messages never include the key or any part of it.
@@ -143,8 +145,9 @@ export function loadConfig(env: EnvMap = process.env): KovoConfig {
     chain,
     liveTx,
     testnetSponsorConfigured: rawKey !== undefined,
-    // 0.002 tBNB covers the trade; with on-chain x402 settlement the same wallet also pays 0.0001 tBNB.
-    testnetTopUpWei: parseBnb("KOVO_TESTNET_TOPUP_BNB", str(env, "KOVO_TESTNET_TOPUP_BNB") ?? (settlement ? "0.0025" : "0.002")),
+    // 0.002 tBNB covers the 0.0005 trade, the 0.0001 on-chain payment and gas (the first live run
+    // on BSC Testnet used about 0.00062 and left 0.00138 in the wallet).
+    testnetTopUpWei: parseBnb("KOVO_TESTNET_TOPUP_BNB", str(env, "KOVO_TESTNET_TOPUP_BNB") ?? "0.002"),
     swapAmountWei: parseBnb("KOVO_SWAP_AMOUNT_BNB", str(env, "KOVO_SWAP_AMOUNT_BNB") ?? (chain === "bsc-testnet" ? "0.0005" : "0.001")),
     txPollMs: Math.max(1, Number(str(env, "KOVO_TX_POLL_MS") ?? 2000) || 2000),
     ...(settlement ? { x402SettlementAddress: settlement } : {}),
@@ -203,10 +206,12 @@ export const CONTRACTS = {
   pancakeV2Factory: { 97: "0x6725F303b657a9451d8BA641348b6761A6CC7a17" },
   pancakeV2PairWbnbBusdTestnet: "0x85EcDcdd01EbE0BfD0Aba74B81Ca6d7F4A53582b",
   /**
-   * KovoX402Settlement (contracts/KovoX402Settlement.sol) on BSC Testnet, once deployed with
-   * `kovo deploy-x402 --live-tx`. Until then, set KOVO_X402_SETTLEMENT_ADDRESS.
+   * KovoX402Settlement (contracts/KovoX402Settlement.sol) on BSC Testnet, deployed with
+   * `kovo deploy-x402 --live-tx` through live Nym on 2027-01-01 (block 151788498, deployment tx
+   * 0xc54e90824a3850b311466f4fadf9784981d215a3835bf8f6da3fde7fafd86401); the code at the address matches the compiled contract. On-chain x402
+   * settlement uses it by default; KOVO_X402_SETTLEMENT_ADDRESS overrides it, and "none" turns it off.
    */
-  x402Settlement: { 97: null as `0x${string}` | null },
+  x402Settlement: { 97: "0x28c7486AcbfA3a555f183A5E5a74Cc4D3F7EdaAA" as `0x${string}` | null },
 } as const;
 
 export const CHAINS = {
